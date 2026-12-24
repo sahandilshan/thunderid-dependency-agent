@@ -161,8 +161,7 @@ export function applyRun(state, { branch, key, kind, url, outcome, now, config =
 
 /** The state after a plan: what was told, and nothing about advisories that are gone. */
 export function nextState(state, { now, audits, result, sent }) {
-  // The month gives a commit now and then, because GitHub stops schedules in repositories without activity.
-  const next = { version: 1, month: new Date(now).toISOString().slice(0, 7), runs: state.runs ?? [], decisions: { ...state.decisions }, branches: {} };
+  const next = { version: 1, runs: state.runs ?? [], decisions: { ...state.decisions }, branches: {} };
   const stamp = new Date(now).toISOString();
   for (const [branch, open] of Object.entries(audits)) {
     const saved = { ...state.branches?.[branch] };

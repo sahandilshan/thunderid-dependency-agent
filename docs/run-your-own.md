@@ -24,7 +24,7 @@ The agent runs in GitHub Actions. It pushes its fixes to your fork of ThunderID 
 
 ## Start it on time
 
-GitHub often starts scheduled workflows late. Any scheduler that can call the GitHub API can start the monitor instead. [`scheduler/apps-script.js`](../scheduler/apps-script.js) is an example for Google Apps Script:
+GitHub often starts scheduled workflows late, and switches them off after 60 days without activity in the repository. So [`schedule.yml`](../.github/workflows/schedule.yml) is only a backup. Any scheduler that can call the GitHub API can start the monitor, which GitHub never switches off, because it has no schedule itself. [`scheduler/apps-script.js`](../scheduler/apps-script.js) is an example for Google Apps Script:
 
 1. Paste it into a new project at [script.google.com](https://script.google.com) and set `REPOSITORY` to your copy.
 2. Under **Project Settings > Script Properties**, add `GITHUB_TOKEN`: a fine-grained token for your copy only, with **Actions** set to **Read and write**.

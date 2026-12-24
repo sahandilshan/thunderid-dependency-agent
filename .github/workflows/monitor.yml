@@ -2,8 +2,6 @@ name: Monitor
 
 # Audits upstream's main and release branches, starts the next fix, and sends one message when all branches are done.
 on:
-  schedule:
-    - cron: "13,43 * * * *"
   workflow_dispatch:
     inputs:
       after:

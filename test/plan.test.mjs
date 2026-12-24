@@ -183,11 +183,6 @@ test("text by the model cannot mention people or add links in the message", () =
   assert.equal(text.split("\n").at(-1), "• main: users/all see www.\u200bevil.\u200bexample now https://example.test/run");
 });
 
-test("the state changes at least once a month, so GitHub keeps the schedule on", () => {
-  const next = (time) => nextState({ branches: {}, decisions: {} }, { now: time, audits: { main: [] }, result: { news: [] }, sent: false });
-  assert.notDeepEqual(next(now), next(now + 31 * 24 * 3_600_000));
-});
-
 test("the agent recognises its own push after a run that failed later", () => {
   const run = { branch: "main", key, kind: "fix", url: "u", now };
   let state = applyRun({ branches: {}, decisions: {} }, { ...run, outcome: { status: "pr", pr: 9, sha: "a", advisories: [] } });
