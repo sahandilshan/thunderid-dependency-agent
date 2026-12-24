@@ -2,7 +2,8 @@
   "version": 1,
   "runs": [
     51630100755,
-    51631748142
+    51631748142,
+    51633377300
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -11,7 +12,14 @@
   },
   "branches": {
     "1.0.x": {},
-    "1.1.x": {},
+    "1.1.x": {
+      "pr": {
+        "number": 7556,
+        "sha": "ea8fff949d99d13b10177f125c5d809b0df81569",
+        "key": "ce25e6452739"
+      },
+      "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84"
+    },
     "1.2.x": {
       "pr": {
         "number": 7554,
@@ -26,7 +34,8 @@
         "sha": "3f6aeb53c42c5399eb02f73b65d9588b3bdc18ef",
         "key": "a7d856a6f478"
       },
-      "announced": "7588 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877"
+      "announced": "7588 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877",
+      "told": "ready-3f6aeb53c42c5399eb02f73b65d9588b3bdc18ef"
     }
   }
 }
