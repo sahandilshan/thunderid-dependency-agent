@@ -1,6 +1,7 @@
 name: Monitor
 
-# Audits upstream's main and release branches, starts the next fix, and sends one message when all branches are done.
+# Audits upstream's main and release branches, starts the next fix, and sends a message when a
+# pull request opens and when it can be merged.
 on:
   workflow_dispatch:
     inputs:

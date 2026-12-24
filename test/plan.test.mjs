@@ -102,7 +102,7 @@ test("one run at a time: main first, and release branches wait for main's decisi
   assert.deepEqual([inCi.start.branch, inCi.start.mainPr], ["1.2.x", 7], "release branches do not wait for main's CI");
   const crashed = { ...branches, main: { crashes: { key, count: 1, at: ago(0.1), reason: "r" } } };
   assert.equal(plan({ now, audits, prs: {}, state: { branches: crashed, decisions: {} } }).start.branch, "1.2.x", "nothing is held back while main waits for a retry");
-  const releases = plan({ now, audits, prs: { main: pull({ ci: ci("pending") }), "1.2.x": pull({ sha: "b" }) }, state });
+  const releases = plan({ now, audits, prs: { main: pull({ ci: ci("pending") }), "1.2.x": pull({ sha: "b" }) }, state: { ...state, branches: { ...branches, main: { announced: `7 ${adv(1).id}` } } } });
   assert.equal(releases.send, false, "the release branches share one message");
 
   const done = plan({ now, audits, prs: { main: pull(), "1.2.x": pull({ sha: "b" }), "1.0.x": pull({ sha: "c" }) }, state });
@@ -112,7 +112,7 @@ test("one run at a time: main first, and release branches wait for main's decisi
 test("nothing is said twice, and news does not wait for long", () => {
   const audits = { "1.1.x": [adv(1)], "1.2.x": [adv(2)] };
   const prs = { "1.1.x": pull(), "1.2.x": pull({ advisories: [adv(2).id], ci: ci("pending") }) };
-  let state = { branches: { "1.1.x": {}, "1.2.x": {} }, decisions: {} };
+  let state = { branches: { "1.1.x": {}, "1.2.x": { announced: `7 ${adv(2).id}` } }, decisions: {} };
   let result = plan({ now, audits, prs, state });
   assert.equal(result.send, false);
   state = nextState(state, { now, audits, result, sent: false });
@@ -136,6 +136,39 @@ test("finished runs change the state", () => {
   assert.deepEqual(state.branches.main.repairs, { 9: "why" });
   const cleared = nextState(state, { now, audits: { main: [] }, result: { news: [] }, sent: false });
   assert.deepEqual([cleared.branches.main, cleared.decisions], [{}, {}]);
+});
+
+test("every pull request is announced once, as soon as it is open", () => {
+  const open = [adv(1)];
+  const waiting = (over = {}) => pull({ ci: ci("pending"), pushed: ago(0.1), ...over });
+  const look = (audits, prs, state) => {
+    const result = plan({ now, audits, prs, state, running: true });
+    return { result, state: nextState(state, { now, audits, result, sent: result.send }) };
+  };
+  const audits = { main: open, "1.2.x": open };
+  const first = look(audits, { main: waiting() }, { branches: {} });
+  assert.deepEqual([first.result.send, first.result.news.map((n) => [n.branch, n.status])], [true, [["main", "opened"]]]);
+  assert.match(digest(first.result.news, { mention: "@all" }), /^Dependency security fixes[\s\S]*do not merge it yet[\s\S]*main: https:\/\/example\.test\/7 \(pkg1\)$/, "nobody is mentioned yet");
+  assert.equal(look(audits, { main: waiting() }, first.state).result.news.length, 0);
+
+  // A release branch is announced at once too, although main is still busy.
+  const second = look(audits, { main: waiting(), "1.2.x": waiting({ number: 8 }) }, first.state);
+  assert.deepEqual([second.result.send, second.result.news.map((n) => n.branch)], [true, ["1.2.x"]]);
+
+  // A repair pushes to the same pull request. Another advisory changes what it handles.
+  assert.equal(look(audits, { main: waiting({ sha: "new" }), "1.2.x": waiting({ number: 8 }) }, second.state).result.news.length, 0);
+  const more = { main: [adv(1), adv(2)], "1.2.x": open };
+  const extended = waiting({ advisories: [adv(2).id, adv(1).id] });
+  assert.deepEqual(look(more, { main: extended, "1.2.x": waiting({ number: 8 }) }, second.state).result.news.map((n) => n.branch), ["main"]);
+
+  // Ready is said once more, and when CI runs again afterwards nothing is repeated.
+  const ready = look(audits, { main: pull(), "1.2.x": waiting({ number: 8 }) }, second.state);
+  assert.deepEqual([ready.result.send, ready.result.news.map((n) => n.status)], [true, ["ready"]]);
+  assert.equal(look(audits, { main: waiting(), "1.2.x": waiting({ number: 8 }) }, ready.state).result.news.length, 0);
+
+  // An announcement that could not be sent is tried again.
+  const failed = nextState({ branches: {} }, { now, audits, result: first.result, sent: false });
+  assert.equal(look(audits, { main: waiting() }, failed).result.send, true);
 });
 
 test("the message groups pull requests by what a person has to do", () => {

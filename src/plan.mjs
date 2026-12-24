@@ -69,7 +69,7 @@ export function branchStatus({ branch, open, pr, saved = {}, external = null, no
     }
     if (pr.ci.state === "passed") return { status: "ready", key, pr };
     if (pr.ci.state === "pending") {
-      if (age(now, pr.pushed) < config.ciTimeoutMinutes) return { status: "waiting", key, reason: `CI on ${name}` };
+      if (age(now, pr.pushed) < config.ciTimeoutMinutes) return { status: "waiting", key, reason: `CI on ${name}`, pr };
       return { status: "stuck", key: `${key}-ci`, reason: `CI on ${name} has not finished. Missing: ${pr.ci.missing.join(", ") || "a running check"}.`, url: pr.url };
     }
     const what = `CI failed on ${name}: ${pr.ci.failed.join(", ")}`;
@@ -92,8 +92,8 @@ export function branchStatus({ branch, open, pr, saved = {}, external = null, no
 /**
  * The next step for all branches: at most one run to start, and the message to send, if any. One run at a time, because
  * parallel agents share the model's rate limit. A release branch waits while main needs a run for the same advisory, so it
- * can reuse that fix. News about main is sent at once, because main blocks most people. The release branches share one
- * message when they are done.
+ * can reuse that fix. A pull request is announced as soon as it is open. Other news about main is sent at once, because
+ * main blocks most people. The release branches share one message when they are done.
  */
 export function plan({ now, audits, prs, state, external = {}, running = false, runsToday = 0, config = defaults }) {
   const statuses = {};
@@ -113,11 +113,15 @@ export function plan({ now, audits, prs, state, external = {}, running = false, 
     const saved = state.branches?.[branch] ?? {};
     const mark = { ready: () => `ready-${status.pr.sha}`, stuck: () => `stuck-${status.key}`, later: () => `later-${status.key}`, external: () => `external-${status.key}` }[status.status]?.();
     if (mark && saved.told !== mark) news.push({ branch, mark, since: saved.news?.mark === mark ? saved.news.since : new Date(now).toISOString(), ...status });
+    if (status.status === "waiting" && status.pr && saved.announced !== announcement(status.pr)) news.push({ branch, ...status, status: "opened" });
   }
   const busy = running || Object.values(statuses).some((s) => ["fix", "repair", "waiting"].includes(s.status));
   const overdue = news.some((item) => age(now, item.since) >= config.digestAfterMinutes);
-  return { statuses, start, news, send: news.length > 0 && (!busy || overdue || news.some((item) => item.branch === "main")) };
+  return { statuses, start, news, send: news.length > 0 && (!busy || overdue || news.some((item) => item.branch === "main" || item.status === "opened")) };
 }
+
+/** What an announcement covers: a repair does not need another one, but a pull request that handles more advisories does. */
+const announcement = (pr) => [pr.number, ...[...pr.advisories].sort()].join(" ");
 
 /** Main's pull request for an advisory this branch shares, so its fix can be reused. */
 function mainPr(branch, audits, state) {
@@ -169,9 +173,10 @@ export function nextState(state, { now, audits, result, sent }) {
     else saved.unknownSince ??= stamp;
     const item = result.news.find((n) => n.branch === branch);
     delete saved.news;
-    if (item && sent) saved.told = item.mark;
-    else if (item) saved.news = { mark: item.mark, since: item.since };
-    if (open && !open.length) for (const name of ["stuck", "crashes", "later", "repairs", "told", "pr"]) delete saved[name];
+    if (item?.mark && sent) saved.told = item.mark;
+    else if (item?.mark) saved.news = { mark: item.mark, since: item.since };
+    if (item?.pr && sent) saved.announced = announcement(item.pr);
+    if (open && !open.length) for (const name of ["stuck", "crashes", "later", "repairs", "told", "announced", "pr"]) delete saved[name];
     next.branches[branch] = saved;
   }
   if (Object.values(audits).every(Boolean)) {
@@ -181,7 +186,7 @@ export function nextState(state, { now, audits, result, sent }) {
   return next;
 }
 
-/** The Chat message: pull requests to merge, ones to test first, and what needs a person. */
+/** The Chat message: pull requests to merge, ones to test first, new ones, and what needs a person. */
 export function digest(news, { mention = defaults.chatMention } = {}) {
   const group = (title, items, text) => (items.length ? [`*${title}*`, ...items.map((item) => `• ${item.branch}: ${text(item)}`), ""] : []);
   const pull = (n) => `${n.pr.url}${n.pr.packages?.length ? ` (${plain(n.pr.packages.join(", "))})` : ""}`;
@@ -192,6 +197,7 @@ export function digest(news, { mention = defaults.chatMention } = {}) {
     ...group("Ready to merge. All tests passed.", ready.filter((n) => !risky.includes(n) && !ignoring.includes(n)), pull),
     ...group("May break something. Test by hand before you merge.", risky, pull),
     ...group("Ignores an advisory, because no fix works. Merge if you agree with the reasons.", ignoring, pull),
+    ...group("New or updated pull request. Its tests are still running, so do not merge it yet.", news.filter((n) => n.status === "opened"), pull),
     ...group("Somebody else already fixed it. Merge theirs.", news.filter((n) => n.status === "external"), (n) => n.url),
     ...group("Needs you. The agent has no working fix.", news.filter((n) => n.status === "stuck"), (n) => `${plain(n.reason)}${n.url ? ` ${n.url}` : ""}`),
     ...group("Nothing to do yet.", news.filter((n) => n.status === "later"), (n) => plain(n.reason)),

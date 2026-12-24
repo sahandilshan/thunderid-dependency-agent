@@ -16,7 +16,7 @@ The agent runs in GitHub Actions. It pushes its fixes to your fork of ThunderID 
    | `FORK_TOKEN` | Fine-grained token for your ThunderID fork with **Contents** and **Workflows** set to **Read and write** |
    | `PR_TOKEN` | Classic token with the `public_repo` scope |
    | `GIT_NAME`, `GIT_EMAIL` | Author of the commits and their sign-off |
-   | `CHAT_WEBHOOK` | Optional. A Google Chat webhook that gets a message when a pull request can be merged |
+   | `CHAT_WEBHOOK` | Optional. A Google Chat webhook that gets a message when a pull request opens and when it can be merged |
    | `LOG_MASKS` | Optional. Comma-separated words to hide in the workflow logs |
 
 4. Start the **Fix** workflow by hand. It is a dry run by default: it does everything except pushing and opening a pull request. The result is on the page of the run.
