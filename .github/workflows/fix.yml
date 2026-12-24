@@ -373,13 +373,13 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           in="$RUNNER_TEMP/in"
-          node agent/src/fix.mjs decide --repo repo --branch "$BRANCH" --kind "$KIND" --key "$KEY" --agent "$AGENT" --targets "$TARGETS" --pr "$PR" --pr-head "$PR_HEAD" --run-url "$RUN_URL" \
+          node agent/src/fix.mjs decide --branch "$BRANCH" --kind "$KIND" --key "$KEY" --agent "$AGENT" --targets "$TARGETS" --pr "$PR" --pr-head "$PR_HEAD" --run-url "$RUN_URL" \
             --result "$in/change/result.json" --check "$in/check/check.json" --report "$in/report/report.json" --out "$RUNNER_TEMP/out"
       - name: Show the result
         run: |
           {
             echo "## Outcome"; echo '```json'; cat "$RUNNER_TEMP/out/outcome.json"; echo; echo '```'
-            if [[ -f "$RUNNER_TEMP/out/body.md" ]]; then echo "## Pull request"; echo; cat "$RUNNER_TEMP/out/body.md"; fi
+            if [[ -f "$RUNNER_TEMP/out/body.md" ]]; then echo "## Pull request"; echo; cat "$RUNNER_TEMP/out/body.md"; cat "$RUNNER_TEMP/out/details.md"; fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Push the branch
         id: push

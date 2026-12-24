@@ -18,6 +18,12 @@ export function splitKey(key) {
   return at > 0 ? { name: plain.slice(0, at), version: plain.slice(at + 1) } : { name: plain, version: "" };
 }
 
+/** pnpm lists several versions of one package as "name@1.0.0 || 2.0.0". This gives one entry for each version. */
+export const singleVersions = (entries) => entries.flatMap((entry) => {
+  const { name, version } = splitKey(entry);
+  return version.split("||").map((item) => (version ? `${name}@${item.trim()}` : name));
+});
+
 /** A dependency entry's real package: {name, version}. An aliased one names its target, such as "react@19.2.9". */
 function target(name, value) {
   const text = String(value).replace(/\(.*$/, "");
@@ -104,4 +110,11 @@ export function usedBy(lock, name) {
     found.set(key, entry);
   }
   return [...found.values()].sort((a, b) => a.workspace.localeCompare(b.workspace));
+}
+
+/** The installed versions of some packages and everything they need, as "name@version". */
+export function closure(lock, names) {
+  const seen = new Set([...lock.packages.keys()].filter((id) => names.includes(splitKey(id).name)));
+  for (const id of seen) for (const [dep, version] of lock.packages.get(id)?.deps ?? []) seen.add(`${dep}@${version}`);
+  return seen;
 }

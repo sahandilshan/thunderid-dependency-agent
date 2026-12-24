@@ -1,9 +1,10 @@
 // Decides whether a change is one the agent may make at all. Whether it works is judged elsewhere.
 //
 // Allowed: raising a dependency, a catalog entry or an override; adding, narrowing or removing an override for a package
-// that is already installed; ignoring an advisory the run was started for; and the lockfile changes that follow. Everything
-// else is refused, because the agent reads text from the internet and must not be able to add scripts, other packages or
-// weaker settings. fix.mjs also compares new lockfile entries with the registry.
+// that is already installed; ignoring an advisory the run was started for; exempting exact new versions from the
+// release-age rule, as pnpm does by itself; and the lockfile changes that follow. Everything else is refused, because the
+// agent reads text from the internet and must not be able to add scripts, other packages or weaker settings. fix.mjs also
+// compares new lockfile entries with the registry.
 //
 // Usage: node guard.mjs --repo <dir> --base <sha> --targets <GHSA,...>
 import { execFileSync } from "node:child_process";
@@ -11,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { overrideTarget } from "./lint-overrides.mjs";
-import { parseLock, parseYaml, splitKey } from "./lock.mjs";
+import { parseLock, parseYaml, singleVersions, splitKey } from "./lock.mjs";
 import { compare, floor, options, parseAdvisories } from "./util.mjs";
 
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
@@ -55,7 +56,7 @@ function compareOverrides(before, after, installed, out) {
   for (const key of Object.keys(before)) if (!(key in after) && !kept.has(overrideTarget(key).identity)) out.changes.push(`${label} ${key}: removed`);
 }
 
-function compareWorkspace(before, after, { installed, targets }, out) {
+function compareWorkspace(before, after, { installed, targets, arriving }, out) {
   compareVersions("Catalog", before.catalog, after.catalog, out);
   for (const name of new Set([...Object.keys(before.catalogs ?? {}), ...Object.keys(after.catalogs ?? {})])) compareVersions(`Catalog ${name}`, before.catalogs?.[name], after.catalogs?.[name], out);
   compareOverrides(before.overrides, after.overrides, installed, out);
@@ -67,8 +68,15 @@ function compareWorkspace(before, after, { installed, targets }, out) {
   }
   for (const id of ids(before).filter((item) => !ids(after).includes(item))) out.reasons.push(`pnpm-workspace.yaml: stops ignoring ${id}`);
   if (without(before) !== without(after)) out.reasons.push("pnpm-workspace.yaml: changes auditConfig beyond ignoreGhsas");
+  // fix.mjs also checks that they belong to a vulnerable package.
+  const exempt = (doc) => singleVersions(doc.minimumReleaseAgeExclude ?? []);
+  for (const id of exempt(after).filter((item) => !exempt(before).includes(item))) {
+    if (!arriving().has(id)) out.reasons.push(`pnpm-workspace.yaml: exempts ${id} from the release-age rule, which is not an exact version that this change installs`);
+    else out.exempt.push(id);
+  }
+  for (const id of exempt(before).filter((item) => !exempt(after).includes(item))) out.reasons.push(`pnpm-workspace.yaml: stops exempting ${id} from the release-age rule`);
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (["catalog", "catalogs", "overrides", "auditConfig"].includes(key)) continue;
+    if (["catalog", "catalogs", "overrides", "auditConfig", "minimumReleaseAgeExclude"].includes(key)) continue;
     if (canonical(before[key]) !== canonical(after[key])) out.reasons.push(`pnpm-workspace.yaml: changes ${key}`);
   }
 }
@@ -122,16 +130,17 @@ function compareLocks(beforeText, afterText, out) {
 
 /** files: changed paths; read(path, side) returns the text or null, side is "before" or "after". */
 export function classify(files, read, targets) {
-  const out = { changes: [], reasons: [], ignored: [], moves: [] };
+  const out = { changes: [], reasons: [], ignored: [], exempt: [], moves: [] };
   const lock = { before: read("pnpm-lock.yaml", "before"), after: read("pnpm-lock.yaml", "after") };
   if (!lock.before || !lock.after) return { ok: false, ...out, reasons: ["pnpm-lock.yaml is missing"] };
   const installed = new Map();
   for (const { name, version } of parseLock(lock.before).packages.values()) installed.set(name, (installed.get(name) ?? new Set()).add(version));
+  const arriving = () => new Set([...parseLock(lock.after).packages.values()].filter(({ name, version }) => !installed.get(name)?.has(version)).map(({ name, version }) => `${name}@${version}`));
   for (const path of [...files].sort()) {
     const [before, after] = [read(path, "before"), read(path, "after")];
     if (!/(^|\/)package\.json$|^pnpm-(lock|workspace)\.yaml$/.test(path)) out.reasons.push(`${path}: only dependency files may change`);
     else if (before === null || after === null) out.reasons.push(`${path}: is ${before === null ? "added" : "deleted"}`);
-    else if (path === "pnpm-workspace.yaml") compareWorkspace(parseYaml(before).at(-1) ?? {}, parseYaml(after).at(-1) ?? {}, { installed, targets }, out);
+    else if (path === "pnpm-workspace.yaml") compareWorkspace(parseYaml(before).at(-1) ?? {}, parseYaml(after).at(-1) ?? {}, { installed, targets, arriving }, out);
     else if (path === "pnpm-lock.yaml") compareLocks(before, after, out);
     else {
       let docs;

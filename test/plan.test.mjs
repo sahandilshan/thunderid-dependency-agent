@@ -6,10 +6,9 @@ import { config, fixKey } from "../src/util.mjs";
 const now = Date.parse("2026-01-10T12:00:00Z");
 const ago = (hours) => new Date(now - hours * 3_600_000).toISOString();
 const adv = (n, patched = ">=2.0.0") => ({ id: `GHSA-aaaa-aaaa-aaa${n}`, package: `pkg${n}`, patched });
-const seen = (hours, ...items) => Object.fromEntries(items.map((a) => [a.id, ago(hours)]));
 const pull = (over = {}) => ({ number: 7, url: "https://example.test/7", sha: "abc", pushed: ago(1), conflict: false, advisories: [adv(1).id], packages: ["pkg1"], verdict: "works", ci: { state: "passed", failed: [], missing: [], url: "" }, locked: "", ...over });
 const ci = (state, over = {}) => ({ state, failed: [], missing: [], url: "", ...over });
-const status = (over) => branchStatus({ branch: "main", open: [adv(1)], pr: null, saved: { seen: seen(5, adv(1)) }, now, ...over });
+const status = (over) => branchStatus({ branch: "main", open: [adv(1)], pr: null, saved: {}, now, ...over });
 const key = fixKey([adv(1)]);
 
 test("CI passes only when the required checks succeeded, and only the newest run of a check counts", () => {
@@ -27,13 +26,12 @@ test("CI passes only when the required checks succeeded, and only the newest run
   assert.equal(ciState([...ok.slice(1), { ...old, completed: ago(0.1) }]).state, "pending");
 });
 
-test("a branch waits a while for more advisories, then gets a fix", () => {
+test("a fix starts as soon as an advisory appears", () => {
   assert.equal(status({ open: [] }).status, "clear");
   assert.equal(status({ open: null }).status, "unknown");
-  assert.equal(status({ saved: { seen: seen(1, adv(1)) } }).status, "waiting");
   assert.equal(status({}).status, "fix");
-  // New advisories keep arriving, but the first one has waited long enough.
-  assert.equal(status({ open: [adv(1), adv(2)], saved: { seen: { ...seen(7, adv(1)), ...seen(0, adv(2)) } } }).status, "fix");
+  const first = plan({ now, audits: { main: [adv(1)] }, prs: {}, state: { branches: {}, decisions: {} } });
+  assert.equal(first.start.branch, "main", "also on the very first look");
 });
 
 test("an audit that never works is reported after a day", () => {
@@ -57,66 +55,72 @@ test("a merge conflict starts a new fix, and an advisory the pull request lacks 
   const again = status({ pr: pull({ conflict: true }) });
   assert.deepEqual([again.status, again.pr.number], ["fix", 7]);
   assert.equal(status({ pr: pull({ conflict: true, locked: "x" }) }).status, "stuck");
-  const more = status({ pr: pull(), open: [adv(1), adv(2)], saved: { seen: seen(5, adv(1), adv(2)) } });
+  const more = status({ pr: pull(), open: [adv(1), adv(2)] });
   assert.deepEqual([more.status, more.pr.number], ["fix", 7]);
 });
 
 test("failed runs are retried with a pause and end after three", () => {
-  const crashed = (count, hours) => status({ saved: { seen: seen(9, adv(1)), crashes: { key, count, at: ago(hours), reason: "r", url: "u" } } });
-  assert.equal(crashed(1, 1).status, "waiting");
-  assert.equal(crashed(1, 5).status, "fix");
+  const crashed = (count, hours) => status({ saved: { crashes: { key, count, at: ago(hours), reason: "r", url: "u" } } });
+  assert.deepEqual([0.1, 0.5].map((hours) => crashed(1, hours).status), ["waiting", "fix"]);
+  assert.deepEqual([0.5, 3].map((hours) => crashed(2, hours).status), ["waiting", "fix"]);
   assert.equal(crashed(3, 50).status, "stuck");
   // A new fixed version changes the key, so the agent tries again.
-  assert.equal(status({ open: [adv(1, ">=3.0.0")], saved: { seen: seen(9, adv(1)), crashes: { key, count: 3, at: ago(50) } } }).status, "fix");
+  assert.equal(status({ open: [adv(1, ">=3.0.0")], saved: { crashes: { key, count: 3, at: ago(50) } } }).status, "fix");
 });
 
 test("an advisory without a usable version is retried when it becomes usable", () => {
-  const saved = (until) => ({ seen: seen(9, adv(1)), later: { key, reason: "too new", until } });
+  const saved = (until) => ({ later: { key, reason: "too new", until } });
   assert.equal(status({ saved: saved(ago(-3)) }).status, "later");
   assert.equal(status({ saved: saved(ago(1)) }).status, "fix");
 });
 
-test("somebody else's fix gets a day before the agent covers the rest itself", () => {
-  const open = [adv(1), adv(2)];
-  const external = { [adv(1).id]: { url: "their-pr", created: ago(40) } };
-  assert.equal(status({ external }).status, "external");
-  assert.equal(status({ open, external, saved: { seen: seen(5, ...open) } }).status, "waiting");
-  assert.equal(status({ open, external, saved: { seen: seen(30, ...open) } }).status, "fix");
-  const old = status({ external, saved: { seen: seen(30, adv(1)) } });
-  assert.deepEqual([old.status, old.url], ["stuck", "their-pr"], "a forgotten pull request does not hide the advisory");
-  const fresh = { [adv(1).id]: { url: "their-pr", created: ago(1) } };
-  assert.equal(status({ external: fresh, saved: { seen: seen(30, adv(1)) } }).status, "external", "a new pull request gets its day too");
+test("somebody else's fix counts when it passed CI, and gets an hour to do so", () => {
+  const theirs = (ci, hours) => ({ external: { url: "their-pr", created: ago(hours), ci } });
+  assert.deepEqual([status(theirs("passed", 40)).status, status(theirs("passed", 40)).url], ["external", "their-pr"]);
+  assert.equal(status({ ...theirs("passed", 1), saved: { stuck: { key, reason: "r" } } }).status, "external");
+  assert.equal(status(theirs("pending", 0.5)).status, "waiting");
+  assert.equal(status(theirs("pending", 2)).status, "fix");
+  const result = plan({ now, audits: { main: [adv(1)] }, prs: {}, state: { branches: {}, decisions: {} }, external: { main: theirs("passed", 1).external } });
+  assert.match(digest(result.news), /Merge theirs\.\*\n• main: their-pr/);
 });
 
 test("one run at a time: main first, and release branches wait for main's decision", () => {
   const audits = { "1.0.x": [adv(1)], "1.2.x": [adv(1)], main: [adv(1)] };
-  const branches = Object.fromEntries(Object.keys(audits).map((name) => [name, { seen: seen(5, adv(1)) }]));
+  const branches = Object.fromEntries(Object.keys(audits).map((name) => [name, {}]));
   const state = { branches, decisions: {} };
   const first = plan({ now, audits, prs: {}, state });
   assert.deepEqual([first.start.branch, first.statuses["1.2.x"].status, first.send], ["main", "waiting", false]);
   assert.equal(plan({ now, audits, prs: {}, state, running: true }).start, null);
-  assert.equal(plan({ now, audits, prs: {}, state, runsToday: config.dailyRuns }).limited, true);
+  const limited = plan({ now, audits: { main: [adv(1)] }, prs: {}, state, runsToday: config.dailyRuns });
+  assert.deepEqual([limited.start, limited.send], [null, true], "a person learns that the limit holds a fix back");
+  assert.match(limited.statuses.main.reason, /limit of/);
 
   const next = plan({ now, audits, prs: { main: pull() }, state: { branches, decisions: { [adv(1).id]: 7 } } });
   assert.deepEqual([next.start.branch, next.start.mainPr], ["1.2.x", 7]);
-  assert.equal(next.send, false, "main is ready, but the message waits for the other branches");
+  assert.equal(next.send, true, "main blocks most people, so its message does not wait for the other branches");
+  const inCi = plan({ now, audits, prs: { main: pull({ ci: ci("pending") }) }, state: { branches, decisions: { [adv(1).id]: 7 } } });
+  assert.deepEqual([inCi.start.branch, inCi.start.mainPr], ["1.2.x", 7], "release branches do not wait for main's CI");
+  const crashed = { ...branches, main: { crashes: { key, count: 1, at: ago(0.1), reason: "r" } } };
+  assert.equal(plan({ now, audits, prs: {}, state: { branches: crashed, decisions: {} } }).start.branch, "1.2.x", "nothing is held back while main waits for a retry");
+  const releases = plan({ now, audits, prs: { main: pull({ ci: ci("pending") }), "1.2.x": pull({ sha: "b" }) }, state });
+  assert.equal(releases.send, false, "the release branches share one message");
 
   const done = plan({ now, audits, prs: { main: pull(), "1.2.x": pull({ sha: "b" }), "1.0.x": pull({ sha: "c" }) }, state });
   assert.deepEqual([done.start, done.news.length, done.send], [null, 3, true]);
 });
 
-test("nothing is said twice, and news does not wait for more than a day", () => {
-  const audits = { main: [adv(1)], "1.2.x": [adv(2)] };
-  const prs = { main: pull(), "1.2.x": pull({ advisories: [adv(2).id], ci: ci("pending") }) };
-  let state = { branches: { main: {}, "1.2.x": {} }, decisions: {} };
+test("nothing is said twice, and news does not wait for long", () => {
+  const audits = { "1.1.x": [adv(1)], "1.2.x": [adv(2)] };
+  const prs = { "1.1.x": pull(), "1.2.x": pull({ advisories: [adv(2).id], ci: ci("pending") }) };
+  let state = { branches: { "1.1.x": {}, "1.2.x": {} }, decisions: {} };
   let result = plan({ now, audits, prs, state });
   assert.equal(result.send, false);
   state = nextState(state, { now, audits, result, sent: false });
-  result = plan({ now: now + 25 * 3_600_000, audits, prs: { ...prs, "1.2.x": pull({ ...prs["1.2.x"], pushed: ago(-24) }) }, state });
+  result = plan({ now: now + 3 * 3_600_000, audits, prs: { ...prs, "1.2.x": pull({ ...prs["1.2.x"], pushed: ago(-2) }) }, state });
   assert.equal(result.send, true);
   state = nextState(state, { now, audits, result, sent: true });
   assert.deepEqual(plan({ now, audits, prs, state }).news, []);
-  assert.equal(plan({ now, audits, prs: { ...prs, main: pull({ sha: "new" }) }, state }).news.length, 1);
+  assert.equal(plan({ now, audits, prs: { ...prs, "1.1.x": pull({ sha: "new" }) }, state }).news.length, 1);
 });
 
 test("finished runs change the state", () => {
@@ -127,11 +131,11 @@ test("finished runs change the state", () => {
   state = applyRun(state, { ...run, outcome: { status: "pr", pr: 9, advisories: [adv(1).id] } });
   assert.deepEqual([state.branches.main.crashes, state.decisions], [undefined, { [adv(1).id]: 9 }]);
   state = applyRun(state, { ...run, outcome: { status: "stuck", reason: "exploitable" } });
-  assert.equal(status({ saved: { ...state.branches.main, seen: seen(5, adv(1)) } }).reason, "exploitable");
+  assert.equal(status({ saved: state.branches.main }).reason, "exploitable");
   state = applyRun(state, { ...run, kind: "repair", outcome: { status: "failed", pr: 9, reason: "why" } });
   assert.deepEqual(state.branches.main.repairs, { 9: "why" });
   const cleared = nextState(state, { now, audits: { main: [] }, result: { news: [] }, sent: false });
-  assert.deepEqual([cleared.branches.main, cleared.decisions], [{ seen: {} }, {}]);
+  assert.deepEqual([cleared.branches.main, cleared.decisions], [{}, {}]);
 });
 
 test("the message groups pull requests by what a person has to do", () => {
@@ -143,15 +147,14 @@ test("the message groups pull requests by what a person has to do", () => {
 
 test("a conflicted pull request does not start the same run again and again", () => {
   const pr = pull({ conflict: true });
-  const saved = { seen: seen(9, adv(1)) };
-  assert.equal(status({ pr, saved: { ...saved, stuck: { key, reason: "why" } } }).status, "stuck");
-  assert.equal(status({ pr, saved: { ...saved, later: { key, reason: "too new", until: ago(-3) } } }).status, "later");
-  assert.equal(status({ pr, saved: { ...saved, crashes: { key, count: 1, at: ago(1), reason: "r" } } }).status, "waiting");
+  assert.equal(status({ pr, saved: { stuck: { key, reason: "why" } } }).status, "stuck");
+  assert.equal(status({ pr, saved: { later: { key, reason: "too new", until: ago(-3) } } }).status, "later");
+  assert.equal(status({ pr, saved: { crashes: { key, count: 1, at: ago(0.1), reason: "r" } } }).status, "waiting");
 });
 
 test("a repair that saved nothing pauses and ends like any other failed run", () => {
   const failed = pull({ ci: ci("failed", { failed: ["Docs"] }) });
-  let state = { branches: { main: { seen: seen(9, adv(1)) } }, decisions: {} };
+  let state = { branches: {}, decisions: {} };
   for (const expected of ["waiting", "waiting", "stuck"]) {
     state = applyRun(state, { branch: "main", key, kind: "repair", url: "u", now, outcome: null });
     assert.equal(status({ pr: failed, saved: state.branches.main }).status, expected);
@@ -160,16 +163,19 @@ test("a repair that saved nothing pauses and ends like any other failed run", ()
 
 test("a pull request that a person closed stays closed until something changes", () => {
   const state = applyRun({ branches: {}, decisions: {} }, { branch: "main", key, kind: "fix", url: "u", now, outcome: { status: "pr", pr: 9, sha: "abc", advisories: [adv(1).id] } });
-  const saved = { ...state.branches.main, seen: seen(9, adv(1)) };
+  const saved = state.branches.main;
   assert.deepEqual(saved.pr, { number: 9, sha: "abc", key });
   assert.match(status({ saved }).reason, /#9 is no longer open/);
   assert.equal(status({ saved, open: [adv(1, ">=3.0.0")] }).status, "fix");
 });
 
 test("the retry time from the model stays within limits", () => {
+  const late = { branch: "main", key, kind: "fix", now, outcome: { status: "later", reason: "r", until: "2001-01-01" } };
   const until = (value) => Date.parse(applyRun({ branches: {} }, { branch: "main", key, kind: "fix", now, outcome: { status: "later", reason: "r", until: value } }).branches.main.later.until);
   const hours = (value) => (until(value) - now) / 3_600_000;
-  assert.deepEqual([hours("2001-01-01"), hours("2099-01-01"), hours("nonsense"), hours(ago(-10))], [4, 336, 24, 10]);
+  const twice = applyRun(applyRun({ branches: {} }, late), late).branches.main.later;
+  assert.equal((Date.parse(twice.until) - now) / 3_600_000, 2, "the shortest wait doubles");
+  assert.deepEqual([hours("2001-01-01"), hours("2099-01-01"), hours("nonsense"), hours(ago(-10))], [1, 336, 24, 10]);
 });
 
 test("text by the model cannot mention people or add links in the message", () => {

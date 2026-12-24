@@ -93,7 +93,7 @@ const prs = {};
 const external = {};
 for (const { name } of list) {
   prs[name] = describeOwn(open, name, email, state.branches[name]?.pr);
-  external[name] = audits[name]?.length ? fixedElsewhere(open, name, audits[name].map((a) => a.id)) : {};
+  external[name] = audits[name]?.length && !prs[name] ? fixedElsewhere(open, name, audits[name].map((a) => a.id)) : null;
 }
 
 const running = unread || runs.some((run) => !run.finished);
@@ -102,7 +102,6 @@ const result = plan({ now, audits, prs, state, external, running, runsToday });
 
 const report = ["## Branches", ""];
 for (const [branch, status] of Object.entries(result.statuses)) report.push(`- \`${branch}\`: ${status.status}${status.reason ? `, ${status.reason}` : ""}${audits[branch]?.length ? ` (${audits[branch].map((a) => `${a.package} ${a.id}`).join(", ")})` : ""}`);
-if (result.limited) report.push("", `The limit of ${config.dailyRuns} runs in 24 hours is reached.`);
 
 if (result.start) {
   const { branch, kind, key, pr, mainPr } = result.start;

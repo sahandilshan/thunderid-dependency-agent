@@ -6,6 +6,7 @@
 //   advisory  every GHSA ID in a touched override's comment lists that package in the GitHub advisory database
 //   stale     no unchanged comment still names a package version this change replaced
 //   ignore    a newly ignored advisory says why nothing fixes it, why it is not exploitable here and when to revisit it
+//   exempt    a version newly exempt from the release-age rule has JUSTIFICATION and the advisory it fixes
 //
 // Usage: node lint-overrides.mjs --repo <dir> --base <sha> [--head <sha>] [--offline]
 // Prints {problems, touched} as JSON and exits 1 when there are problems. --offline skips the advisory rule.
@@ -13,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { singleVersions } from "./lock.mjs";
 
 const ADVISORY_ID = /GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}/gi;
 
@@ -44,20 +46,22 @@ export function mapEntries(text, section) {
 }
 
 /** Entries of auditConfig.ignoreGhsas with the comment above each: {GHSA: comment}. */
-export function ignoredAdvisories(text) {
+export const ignoredAdvisories = (text) => listEntries(text, /^ {2}ignoreGhsas:/);
+
+function listEntries(text, section) {
   const entries = {};
   let inside = false;
   let comment = [];
   let done = false;
   for (const line of text.split("\n")) {
-    if (/^\S/.test(line) || /^ {2}[^\s#]/.test(line)) {
-      inside = /^ {2}ignoreGhsas:/.test(line);
+    if (/^\S/.test(line) || /^ {2}[^\s#-]/.test(line)) {
+      inside = section.test(line);
       comment = [];
       continue;
     }
     if (!inside) continue;
     const note = line.match(/^\s+#\s?(.*)$/);
-    const entry = line.match(/^\s+-\s*['"]?(GHSA-[\w-]+)/);
+    const entry = line.match(/^\s+-\s*['"]?([^'"#]*[^'"#\s])/);
     if (note) {
       // A comment covers every entry up to the next comment.
       if (done) comment = [];
@@ -137,6 +141,14 @@ export async function lintWorkspace(baseText, headText, lookup) {
       [/Revisit/i, 'a "Revisit once" condition'],
     ].filter(([pattern]) => !pattern.test(own.replace(/\s+/g, " ")));
     if (missing.length) problems.push(`auditConfig.ignoreGhsas ${id} lacks ${missing.map(([, label]) => label).join(", ")}.`);
+  }
+
+  const exempt = (text) => Object.fromEntries(Object.entries(listEntries(text, /^minimumReleaseAgeExclude:/)).flatMap(([entry, comment]) => singleVersions([entry]).map((id) => [id, comment])));
+  const old = exempt(baseText);
+  for (const [id, comment] of Object.entries(exempt(headText))) {
+    if (id in old) continue;
+    const own = Object.values(old).includes(comment) ? "" : comment;
+    if (!/JUSTIFICATION:/.test(own) || !/GHSA-/.test(own)) problems.push(`minimumReleaseAgeExclude ${id} lacks a JUSTIFICATION line with the advisory ID.`);
   }
 
   // Versions this change replaced, by package: catalog entries and override targets.

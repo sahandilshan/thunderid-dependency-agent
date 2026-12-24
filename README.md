@@ -7,10 +7,9 @@ It is not an official ThunderID tool.
 ## What happens when an advisory appears
 
 1. **Find.** The [monitor](.github/workflows/monitor.yml) audits `main` and every release branch.
-2. **Wait.** Advisories for one package often arrive together, so it waits two hours and puts them into one fix.
-3. **Fix.** The [fix workflow](.github/workflows/fix.yml) handles all open advisories of a branch in one pull request. `main` goes first.
-4. **Test.** The agent finds every package that now gets a version it was not written for, and runs that package with the old and the new version. If a fix breaks something, it tries another one.
-5. **Decide.**
+2. **Fix.** The [fix workflow](.github/workflows/fix.yml) starts at once, because an open advisory fails the CI of every pull request. It handles all open advisories of a branch in one pull request, because CI also fails while one of them is left. `main` goes first. If a new advisory appears later, the agent adds the fix to its open pull request.
+3. **Test.** The agent finds every package that now gets a version it was not written for, and runs that package with the old and the new version. If a fix breaks something, it tries another one.
+4. **Decide.**
 
    | Test result | What the agent does |
    |---|---|
@@ -19,16 +18,16 @@ It is not an official ThunderID tool.
    | Every fix breaks something, and the flaw cannot be exploited | Opens a pull request that ignores the advisory, with the reasons |
    | Every fix breaks something, and the flaw can be exploited | Asks a person |
 
-6. **CI.** ThunderID's own CI builds the product and runs the integration and browser tests. If it fails, the agent reads the log and tries once more.
-7. **Release branches.** They reuse the decision made on `main`, and each one is tested on its own.
-8. **One message.** When every branch is done, one chat message lists the pull requests to merge.
+5. **CI.** ThunderID's own CI builds the product and runs the integration and browser tests. If it fails, the agent reads the log and tries once more.
+6. **Release branches.** They start when `main` has its pull request. They reuse that fix, and each one is tested on its own.
+7. **Message.** A chat message says when the pull request for `main` can be merged. The release branches share a second one.
 
 The agent works on an advisory again only when something changed, such as a new fixed version. If a person closes its pull request without merging it, the agent says so once and leaves the advisory alone until then.
 
 ## Safety
 
 - The agent never merges.
-- It can change only dependency versions, overrides and audit ignores. [`guard.mjs`](src/guard.mjs) refuses everything else, such as scripts, new direct dependencies or other settings.
+- It can change only dependency versions, overrides, audit ignores and release-age exceptions. An exception is possible only for a vulnerable package and what it needs, and only when no older version would do. [`guard.mjs`](src/guard.mjs) refuses everything else, such as scripts, new direct dependencies or other settings.
 - New lockfile entries are compared with the npm registry: their checksums, and the dependencies they declare.
 - The model runs in a sandbox that reaches only the npm registry and GitHub's public API. The packages it tests run in that sandbox too.
 - The change is checked again on clean machines. The job that runs package code there has no secrets. Install scripts never run.
@@ -50,11 +49,17 @@ Set `upstream` and `fork` in [`config.json`](config.json) and `UPSTREAM` in [`fi
 
 The agent does nothing until the variable `ENABLED` is `true`. Before that, the monitor only prints what it would do, and you can start the fix workflow by hand as a dry run.
 
-GitHub may start scheduled workflows late. To check on time, call the monitor's `workflow_dispatch` from any scheduler.
+### Start the monitor on time
+
+GitHub starts scheduled workflows late, or not at all when it is busy. [`scheduler/apps-script.js`](scheduler/apps-script.js) starts the monitor every 10 minutes from Google Apps Script instead:
+
+1. Create a project at [script.google.com](https://script.google.com) and paste the file into it.
+2. Under **Project Settings > Script Properties**, add `GITHUB_TOKEN`: a fine-grained token for this repository only, with **Actions: Read and write**.
+3. Run `setUp` once.
 
 ## Settings
 
-[`config.json`](config.json) holds the waiting times, the limit of runs in a day, and the checks that CI must pass.
+[`config.json`](config.json) holds the retry times, the limit of runs in a day, and the checks that CI must pass.
 
 ## Work on it
 

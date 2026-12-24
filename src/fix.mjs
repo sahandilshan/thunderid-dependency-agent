@@ -8,13 +8,14 @@
 //   forward-port  clears the forward-port boxes of a pull request into a release branch
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describeOwn, failureLogs, marker, openPullRequests } from "./github.mjs";
 import { canonical } from "./guard.mjs";
 import { overrideTarget } from "./lint-overrides.mjs";
-import { parseYaml, splitKey } from "./lock.mjs";
-import { audit, config, fixKey, gh, ghList, isRelease, options, output, parseAdvisories, readJson, reported } from "./util.mjs";
+import { closure, parseLock, parseYaml, splitKey } from "./lock.mjs";
+import { audit, config, fixKey, floor, gh, ghList, isRelease, line, options, output, parseAdvisories, readJson, reported } from "./util.mjs";
 
 const { upstream } = config;
 const here = (file) => new URL(file, import.meta.url).pathname;
@@ -132,10 +133,44 @@ export async function lockProblems(beforeText, afterText, workspace, manifestOf)
   return [...new Set(problems.flat())].map((problem) => `pnpm-lock.yaml: ${problem}`);
 }
 
-async function registryManifest(name, version) {
+/** The version rules that npm itself uses. npm comes with Node.js, so this needs no dependency. */
+const npmSemver = () => createRequire(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "npm/package.json"))("semver");
+
+/**
+ * Release-age exceptions that are not needed: no vulnerable package needs the package, or an older version would do. The
+ * rule protects against hijacked releases, so a very new version has to be the only choice. vulnerable maps each package to
+ * its vulnerable ranges, and minAge is the rule in minutes.
+ */
+export async function needlessExemptions(exempt, lockText, vulnerable, { minAge = 1440, now = Date.now(), manifestOf, documentOf }) {
+  if (!exempt.length) return [];
+  const semver = npmSemver();
+  const lock = parseLock(lockText);
+  const needed = closure(lock, Object.keys(vulnerable));
+  const problems = await Promise.all(
+    exempt.map(async (id) => {
+      const { name, version } = splitKey(id);
+      if (!needed.has(id)) return `exempts ${id} from the release-age rule, but no vulnerable package needs it`;
+      let fits = (other) => line(floor(other)) === line(floor(version)) && !vulnerable[name].some((range) => semver.satisfies(other, range));
+      if (!vulnerable[name]) {
+        const users = [...lock.packages.values()].filter((item) => item.deps.get(name) === version);
+        const manifests = await Promise.all(users.map((item) => manifestOf(item.name, item.version)));
+        const ranges = manifests.map((item) => ({ ...item?.peerDependencies, ...item?.dependencies, ...item?.optionalDependencies })[name]).filter(Boolean);
+        fits = (other) => ranges.length > 0 && ranges.every((range) => semver.satisfies(other, range));
+      }
+      const document = await documentOf(name);
+      if (!document?.time) return `exempts ${id} from the release-age rule, which could not be checked`;
+      // Two hours more, because a version may have become old enough since the agent looked.
+      const old = Object.keys(document.versions).filter((other) => !semver.prerelease(other) && !document.versions[other].deprecated && now - Date.parse(document.time[other]) > (minAge + 120) * 60_000 && fits(other));
+      return old.length ? `exempts ${id} from the release-age rule, although ${semver.rsort(old)[0]} is old enough` : null;
+    }),
+  );
+  return problems.filter(Boolean).map((problem) => `pnpm-workspace.yaml: ${problem}`);
+}
+
+async function registry(path) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}/${version}`, { signal: AbortSignal.timeout(20_000) });
+      const response = await fetch(`https://registry.npmjs.org/${path}`, { signal: AbortSignal.timeout(60_000) });
       if (response.ok) return await response.json();
       if (response.status === 404) return null;
     } catch {
@@ -145,6 +180,9 @@ async function registryManifest(name, version) {
   }
   return null;
 }
+
+const registryDocument = (name) => registry(name.replace("/", "%2f"));
+const registryManifest = (name, version) => registry(`${name.replace("/", "%2f")}/${version}`);
 
 async function check({ repo, sha, targets, patch, out }) {
   const save = (value) => writeFileSync(out, JSON.stringify(value, null, 2));
@@ -156,7 +194,11 @@ async function check({ repo, sha, targets, patch, out }) {
   // Without a verdict from the guard nothing else runs on the changed files.
   if (!guard.ok) return save({ applied: true, guard });
   const workspace = parseYaml(readFileSync(join(repo, "pnpm-workspace.yaml"), "utf8")).at(-1) ?? {};
-  guard.reasons = await lockProblems(git(repo, "show", `${sha}:pnpm-lock.yaml`), readFileSync(join(repo, "pnpm-lock.yaml"), "utf8"), workspace, registryManifest);
+  const vulnerable = Object.fromEntries(Object.values(before?.advisories ?? {}).filter((a) => targets.includes(a.github_advisory_id)).map((a) => [a.github_advisory_id, { package: a.module_name, range: a.vulnerable_versions, versions: [...new Set((a.findings ?? []).map((f) => f.version))] }]));
+  const ranges = {};
+  for (const item of Object.values(vulnerable)) (ranges[item.package] ??= []).push(item.range);
+  guard.reasons = await needlessExemptions(guard.exempt, readFileSync(join(repo, "pnpm-lock.yaml"), "utf8"), ranges, { minAge: workspace.minimumReleaseAge, manifestOf: registryManifest, documentOf: registryDocument });
+  guard.reasons.push(...(await lockProblems(git(repo, "show", `${sha}:pnpm-lock.yaml`), readFileSync(join(repo, "pnpm-lock.yaml"), "utf8"), workspace, registryManifest)));
   guard.ok = guard.reasons.length === 0;
   if (!guard.ok) return save({ applied: true, guard });
   const lint = await new Promise((resolve) => execFile(process.execPath, [here("./lint-overrides.mjs"), "--repo", repo, "--base", sha], { encoding: "utf8" }, (error, stdout) => {
@@ -166,17 +208,20 @@ async function check({ repo, sha, targets, patch, out }) {
       resolve([`The comment check did not run: ${error?.message.split("\n")[0]}`]);
     }
   }));
-  const lock = readFileSync(join(repo, "pnpm-lock.yaml"), "utf8");
+  const files = ["pnpm-lock.yaml", "pnpm-workspace.yaml"].map((name) => join(repo, name));
+  const texts = files.map((file) => readFileSync(file, "utf8"));
   let lockfile = "";
   try {
     execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
-    if (readFileSync(join(repo, "pnpm-lock.yaml"), "utf8") !== lock) lockfile = "pnpm install changes pnpm-lock.yaml again";
+    // pnpm also adds release-age exceptions by itself. The change has to list them, so that a reviewer sees them.
+    const changed = files.filter((file, i) => readFileSync(file, "utf8") !== texts[i]).map((file) => basename(file));
+    if (changed.length) lockfile = `pnpm install changes ${changed.join(" and ")} again`;
   } catch (error) {
     lockfile = `pnpm install failed: ${String(error.stdout ?? error.message).trim().split("\n").slice(-3).join(" ")}`;
   }
-  writeFileSync(join(repo, "pnpm-lock.yaml"), lock);
+  for (const [i, file] of files.entries()) writeFileSync(file, texts[i]);
   const after = await audit(repo);
-  save({ applied: true, guard, lint, lockfile, audit: before && after ? auditResult(before, after, parseAdvisories(targets)) : null });
+  save({ applied: true, guard, vulnerable, lint, lockfile, audit: before && after ? auditResult(before, after, parseAdvisories(targets)) : null });
 }
 
 /**
@@ -222,60 +267,87 @@ export function cleanTitle(title, branch, advisories) {
 const cell = (text) => clean(text).replace(/\|/g, "\\|").replace(/\s+/g, " ");
 const code = (text) => cell(`\`${String(text).replace(/`/g, "'").replace(/\s+/g, " ")}\``);
 
-/** The pull request description. template is upstream's own, whose last sections are kept as they are. */
-export function renderBody(input) {
-  // GitHub allows 65,536 characters. The folded parts go first; the run keeps them in its artifacts.
-  const full = render(input, true);
-  return full.length < 60_000 ? full : render(input, false);
+/** Shortens text at the end of a sentence, or of a word. */
+export function clip(text, limit) {
+  const full = clean(text).replace(/\s+/g, " ");
+  if (full.length <= limit) return full;
+  const part = full.slice(0, limit);
+  const end = Math.max(...[". ", "! ", "? "].map((mark) => part.lastIndexOf(mark)));
+  const short = end > limit / 3 ? part.slice(0, end + 1) : `${part.slice(0, part.lastIndexOf(" ")).replace(/[,;:]$/, "")}...`;
+  return (short.match(/`/g)?.length ?? 0) % 2 ? `${short}\`` : short;
 }
 
-function render({ result, check, report, verdict, targets, runUrl, template = "" }, details) {
-  const advisories = result.advisories.filter((a) => targets.includes(a.id));
-  const { ignored, changes, moves } = check.guard;
+/**
+ * The pull request description: what was vulnerable, what changed, whether it is safe, and what to test by hand. A reviewer
+ * should get the point in a few seconds, so everything else is in renderDetails, on the page of the run.
+ */
+export function renderBody({ result, check, report, verdict, targets, runUrl }) {
+  const { ignored, exempt = [], moves } = check.guard;
+  const details = `[Test details](${runUrl})`;
   const lines = [];
   if (verdict === "may_break") {
-    const reasons = report.reasons.slice(0, 30).map((reason) => `> - ${cell(reason)}`);
-    lines.push("> [!WARNING]", "> **This may break something. Test it by hand before you merge it.**", ">", ...reasons, ...(clean(result.risks) ? [">", ...clean(result.risks).slice(0, 5000).split("\n").map((line) => `> ${line}`)] : []), "");
+    const shown = report.reasons.slice(0, 3).map((reason) => `> - ${clip(reason, 200)}`);
+    if (report.reasons.length > 3) shown.push(`> - ${report.reasons.length - 3} more in the test details`);
+    lines.push("> [!WARNING]", "> **This may break something. Test it by hand before you merge it.**");
+    if (clean(result.risks)) lines.push(">", `> ${clip(result.risks, 600)}`);
+    else if (!shown.length) lines.push(">", "> The agent is not sure about this fix, but found no concrete problem.");
+    if (shown.length) lines.push(">", ...shown);
+    lines.push("");
   }
-  if (ignored.length) lines.push("> [!IMPORTANT]", `> This does not fix ${ignored.join(", ")}. It tells \`pnpm audit\` to ignore ${ignored.length === 1 ? "it" : "them"}, because no fix works today. Merge it only if you agree with the reasons in \`pnpm-workspace.yaml\`.`, "");
-  lines.push("### Purpose", clean(result.purpose).slice(0, 5000), "", "| Package | Advisory | Before | After |", "|---|---|---|---|");
-  for (const a of advisories) lines.push(`| ${cell(a.package)} | [${a.id}](https://github.com/advisories/${a.id}) | ${cell(a.from)} | ${ignored.includes(a.id) ? "ignored" : cell(a.to)} |`);
-  lines.push("", "### Approach", clean(result.approach).slice(0, 10_000), "", "Changes:", ...changes.map((change) => `- ${code(change)}`));
-  if (moves.length && details) lines.push("", "<details>", `<summary>Versions that change in the lockfile (${moves.length})</summary>`, "", "| Package | Before | After |", "|---|---|---|", ...moves.slice(0, 200).map((m) => `| ${code(m.name)} | ${cell(m.from) || "new"} | ${cell(m.to) || "removed"} |`), "", "</details>");
-  lines.push("", "### Does it break anything?");
-  if (!report.crossings.length) lines.push("No package gets a version it was not written for.");
-  else {
-    lines.push("These packages now get a version outside the one they were written for:", "", "| Used by | Dependency | Before | After | Tested |", "|---|---|---|---|---|");
-    for (const c of report.crossings.slice(0, 60)) lines.push(`| ${cell(c.workspace ? `\`${c.workspace}\`` : `${c.parent} ${c.parentVersion}`)} | ${cell(c.dep)} | ${cell(c.from)} | ${cell(c.to)} | ${c.covered ? "yes" : "no"} |`);
+  if (ignored.length) lines.push("> [!IMPORTANT]", `> This does not fix ${ignored.join(", ")}. It tells \`pnpm audit\` to ignore ${ignored.length === 1 ? "it" : "them"}.`, "");
+  // One row for each package and change, however many advisories it has. All of it comes from the audit and the lockfile.
+  const rows = new Map();
+  for (const id of targets) {
+    const { package: name, versions } = check.vulnerable[id];
+    const { from, to } = moves.find((move) => move.name === name) ?? { from: versions.join(", "), to: "" };
+    const key = `${code(name)} | ${ignored.includes(id) ? `${cell(versions.join(", "))}, not fixed` : `${cell(from)} to ${cell(to) || "removed"}`}`;
+    rows.set(key, [...(rows.get(key) ?? []), `[${id}](https://github.com/advisories/${id})`]);
+  }
+  lines.push("### Purpose", clip(result.purpose, 300), "", "| Package | Change | Advisory |", "|---|---|---|", ...[...rows].map(([key, links]) => `| ${key} | ${links.join("<br>")} |`));
+  lines.push("", "### Approach", clip(result.approach, 400));
+  if (exempt.length) lines.push("", `Very new versions, so they are exempt from the release-age rule: ${exempt.map(code).join(", ")}.`);
+  if (verdict !== "may_break" && moves.length) {
+    const users = [...new Set(report.crossings.map((c) => code(c.workspace || c.parent)))];
+    const shown = users.length > 5 ? `${users.slice(0, 5).join(", ")} and ${users.length - 5} more` : users.join(", ");
+    const why = users.length ? `The agent ran these packages with the old and the new version, and the results were the same: ${shown}.` : "No package gets a new major version of a dependency.";
+    lines.push("", `**Tested:** ${why} ${details}`);
+  } else lines.push("", details);
+  lines.push("", `Opened by an automated [dependency agent](${runUrl.split("/actions/")[0]}).`, "");
+  lines.push(marker({ advisories: targets, verdict, packages: [...new Set(targets.map((id) => check.vulnerable[id].package))] }), "");
+  return lines.join("\n");
+}
+
+/** Everything a reviewer may want to look up, for the page of the run. */
+export function renderDetails({ result, check, report }) {
+  const { changes, moves } = check.guard;
+  const lines = ["## Test details", "", `Result: **${report.verdict}**`, ...report.reasons.map((reason) => `- ${cell(reason)}`), ""];
+  if (report.crossings.length) {
+    lines.push("### Packages that get a version they were not written for", "", "| Used by | Dependency | Before | After | Tested |", "|---|---|---|---|---|");
+    for (const c of report.crossings) lines.push(`| ${cell(c.workspace ? `\`${c.workspace}\`` : `${c.parent} ${c.parentVersion}`)} | ${cell(c.dep)} | ${cell(c.from)} | ${cell(c.to)} | ${c.covered ? "yes" : "no"} |`);
+    lines.push("");
   }
   if (report.checks.length) {
-    lines.push("", "Each check ran with the old and the new versions installed:", "", "| Check | Package | Result |", "|---|---|---|");
     const text = { same: "same result", differs: "different result", invalid: "does not run without the change either", breaks: "fails" };
-    for (const c of report.checks.slice(0, 60)) lines.push(`| ${cell(c.name)} | ${cell(c.package)} | ${text[c.result]} |`);
-    if (details) lines.push("", "<details>", "<summary>What the checks do</summary>", "");
-    if (details) for (const [i, c] of report.checks.entries()) lines.push(cell(c.name), "", "```js", clean(result.checks[i]?.code).replace(/```/g, "~~~").slice(0, 1500), "```", "", `Result: ${code(c.after)}`, "");
-    if (details) lines.push("</details>");
+    lines.push("### Checks, run with the old and the new versions", "");
+    for (const [i, c] of report.checks.entries()) lines.push(`**${cell(c.name)}** (${cell(c.package)}): ${text[c.result]}`, "", "```js", clean(result.checks[i]?.code).replace(/```/g, "~~~").slice(0, 1500), "```", "", `Result: ${code(c.after)}`, "");
   }
-  lines.push("", "`pnpm audit --audit-level=high` no longer reports these advisories, and `pnpm install` leaves the lockfile unchanged.");
-  if (check.lint?.length) lines.push("", "Open points about the comments in `pnpm-workspace.yaml`:", ...check.lint.map((problem) => `- ${cell(problem)}`));
-  const rest = template.replace(/<!--[\s\S]*?-->/g, "").match(/^### Related Issues[\s\S]*$/m)?.[0].trim();
-  if (rest) lines.push("", rest);
-  lines.push("", `Prepared by an automated [dependency agent](${runUrl}). A maintainer has to review it before it is merged.`, "");
-  lines.push(marker({ advisories: targets, verdict, packages: [...new Set(advisories.map((a) => a.package.replace(/[^\w@/.-]/g, "")))] }), "");
+  lines.push("### Changes", "", ...changes.map((change) => `- ${code(change)}`), "");
+  if (moves.length) lines.push("| Package in the lockfile | Before | After |", "|---|---|---|", ...moves.map((m) => `| ${code(m.name)} | ${cell(m.from) || "new"} | ${cell(m.to) || "removed"} |`), "");
+  if (check.lint?.length) lines.push("### Open points about the comments in `pnpm-workspace.yaml`", "", ...check.lint.map((problem) => `- ${cell(problem)}`), "");
   return lines.join("\n");
 }
 
 function writeDecision(opts) {
-  const { branch, kind, pr, out, repo } = opts;
+  const { branch, kind, pr, out } = opts;
   const targets = parseAdvisories(opts.targets);
   const input = { agent: opts.agent, result: readJson(opts.result), check: readJson(opts.check), report: readJson(opts.report) };
   const decision = decide(input);
   const outcome = { ...decision, key: opts.key, advisories: targets, pr: Number(pr) || null };
   mkdirSync(out, { recursive: true });
   if (decision.status === "pr") {
-    const templateFile = join(repo, ".github/pull_request_template.md");
     const { subject, title } = cleanTitle(input.result.title, branch, targets);
-    writeFileSync(join(out, "body.md"), renderBody({ ...input, verdict: decision.verdict, targets, runUrl: opts["run-url"], template: existsSync(templateFile) ? readFileSync(templateFile, "utf8") : "" }));
+    writeFileSync(join(out, "body.md"), renderBody({ ...input, verdict: decision.verdict, targets, runUrl: opts["run-url"] }));
+    writeFileSync(join(out, "details.md"), renderDetails(input));
     writeFileSync(join(out, "commit.txt"), `${subject}\n\nHandles the pnpm audit advisories ${targets.join(", ")}.\n`);
     output("title", title);
     output("head", opts["pr-head"] || `${config.branchPrefix}${branch}/${new Date().toISOString().replace(/\D/g, "").slice(0, 12)}`);
