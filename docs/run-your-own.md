@@ -11,7 +11,7 @@ The agent runs in GitHub Actions. It pushes its fixes to your fork of ThunderID 
    | Secret | Value |
    |---|---|
    | `MODEL_API_KEY` | API key of a model that supports the OpenAI Responses API |
-   | `MODEL_ENDPOINT` | Full URL of that API |
+   | `MODEL_ENDPOINT` | Full URL of that API, ending in `/responses`, such as `https://api.openai.com/v1/responses` |
    | `MODEL_NAME` | Name of the model |
    | `FORK_TOKEN` | Fine-grained token for your ThunderID fork with **Contents** and **Workflows** set to **Read and write** |
    | `PR_TOKEN` | Classic token with the `public_repo` scope |

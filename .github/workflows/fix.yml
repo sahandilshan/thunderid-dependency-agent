@@ -197,6 +197,12 @@ jobs:
             word=${word%"${word##*[![:space:]]}"}
             if [[ ${#word} -ge 4 ]]; then echo "::add-mask::$word"; fi
           done
+      # With another path, some providers answer 200 without a stream, and Codex only says that the stream closed.
+      - name: Check the model's address
+        env:
+          MODEL_ENDPOINT: ${{ secrets.MODEL_ENDPOINT }}
+        run: |
+          [[ "${MODEL_ENDPOINT%%\?*}" =~ ^https://[^/[:space:]]+/.*responses$ ]] || { echo "::error::MODEL_ENDPOINT must be the full URL of the Responses API and end in /responses"; exit 1; }
       - name: Run Codex
         id: codex
         # When this changes, check that the action still names its provider as codex/system.toml does.
