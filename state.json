@@ -17,14 +17,16 @@
         "number": 7554,
         "sha": "884176932141a57252e462ede39b7203097212ba",
         "key": "ce25e6452739"
-      }
+      },
+      "announced": "7554 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84"
     },
     "main": {
       "pr": {
         "number": 7588,
         "sha": "3f6aeb53c42c5399eb02f73b65d9588b3bdc18ef",
         "key": "a7d856a6f478"
-      }
+      },
+      "announced": "7588 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877"
     }
   }
 }
