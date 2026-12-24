@@ -85,7 +85,7 @@ Before you finish, these must hold:
 JSON that matches the schema. `title`, `purpose`, `approach` and `risks` become the pull request. Its reviewer has little time and should get the point in a few seconds, so keep them very short and leave out everything the reviewer does not need. Longer text is cut off. They have not seen this text, so do not mention it or your tools.
 
 - `status`: `done`, `later` or `stuck`.
-- `title`: a short imperative sentence under 72 characters without a prefix, for example "Raise handlebars to 4.7.10 for two critical advisories".
+- `title`: a short imperative sentence under 72 characters without a prefix, for example "Raise handlebars to 4.7.10 for two critical advisories". If you ignore an advisory, say so plainly, for example "Raise es-toolkit and ignore two domutils advisories".
 - `purpose`: one sentence, at most 200 characters: which package is vulnerable and where it is used, for example "`domutils` is vulnerable. Only the docs build uses it, through `cheerio`." A table of the packages, versions and advisories is added for you, so do not repeat it.
 - `approach`: one or two sentences, at most 300 characters: what you changed, and why this way if it is not obvious, for example "Raises the existing override. `cheerio` has no release that uses the patched version." For an ignored advisory, say why no fix works and why it cannot be exploited here.
 - `risks`: at most 500 characters. What exactly may break, where, and the steps to test it by hand, for example "The docs search may return no results. Run `pnpm --filter docs build`, open the docs and search for a word." Empty when `confidence` is `sure`.
