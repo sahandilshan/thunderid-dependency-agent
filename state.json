@@ -26,7 +26,11 @@
         "sha": "ea8fff949d99d13b10177f125c5d809b0df81569",
         "key": "ce25e6452739"
       },
-      "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84"
+      "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
+      "news": {
+        "mark": "ready-ea8fff949d99d13b10177f125c5d809b0df81569",
+        "since": "2026-12-24T17:46:15.287Z"
+      }
     },
     "1.2.x": {},
     "main": {
