@@ -3,7 +3,8 @@
   "runs": [
     51630100755,
     51631748142,
-    51633377300
+    51633377300,
+    51635091995
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -11,7 +12,14 @@
     "GHSA-mc5p-3gj7-h877": 7588
   },
   "branches": {
-    "1.0.x": {},
+    "1.0.x": {
+      "pr": {
+        "number": 7589,
+        "sha": "699a0ea5cb2f762da0bf912e72e1d2493ab5e3af",
+        "key": "8dc321fe1678"
+      },
+      "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84"
+    },
     "1.1.x": {
       "pr": {
         "number": 7556,
