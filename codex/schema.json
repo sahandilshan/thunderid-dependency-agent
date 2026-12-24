@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "title", "purpose", "approach", "advisories", "confidence", "risks", "checks", "reason", "until"],
+  "properties": {
+    "status": { "type": "string", "enum": ["done", "later", "stuck"] },
+    "title": { "type": "string" },
+    "purpose": { "type": "string" },
+    "approach": { "type": "string" },
+    "advisories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "package", "from", "to"],
+        "properties": {
+          "id": { "type": "string" },
+          "package": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        }
+      }
+    },
+    "confidence": { "type": "string", "enum": ["sure", "unsure"] },
+    "risks": { "type": "string" },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "package", "code"],
+        "properties": {
+          "name": { "type": "string" },
+          "package": { "type": "string" },
+          "code": { "type": "string" }
+        }
+      }
+    },
+    "reason": { "type": "string" },
+    "until": { "type": "string" }
+  }
+}

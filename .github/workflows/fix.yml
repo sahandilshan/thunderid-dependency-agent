@@ -1,0 +1,474 @@
+name: Fix
+# The monitor reads the kind, the branch and the key from the titles of earlier runs.
+run-name: "${{ inputs.kind }} ${{ inputs.branch }} ${{ inputs.key }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+
+# Handles every open advisory of one upstream branch in one pull request:
+#
+#   prepare  audits the branch and collects what the agent needs
+#   agent    Codex picks a fix, tests it, and tries another one if it breaks something
+#   check    a clean machine checks the changed files, the lockfile and the audit; it runs no package code
+#   test     a clean machine runs the compatibility test; it has no secrets, because it runs package code
+#   publish  opens or updates the pull request
+#   next     starts the monitor again
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Upstream branch to fix
+        type: string
+        default: main
+      kind:
+        description: fix, or repair after a failed CI
+        type: choice
+        options: [fix, repair]
+        default: fix
+      key:
+        description: Set by the monitor
+        type: string
+        default: manual
+      pr:
+        description: Number of the agent's open pull request to update
+        type: string
+        default: ""
+      main_pr:
+        description: Number of the pull request that handled the same advisory on main
+        type: string
+        default: ""
+      dry_run:
+        description: Do everything except pushing and opening a pull request
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fix
+  cancel-in-progress: false
+
+env:
+  # The same as "upstream" in config.json.
+  UPSTREAM: thunder-id/thunderid
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      proceed: ${{ steps.prepare.outputs.proceed }}
+      sha: ${{ steps.prepare.outputs.sha }}
+      key: ${{ steps.prepare.outputs.key }}
+      targets: ${{ steps.prepare.outputs.targets }}
+      pr: ${{ steps.prepare.outputs.pr }}
+      pr_sha: ${{ steps.prepare.outputs.pr_sha }}
+      pr_head: ${{ steps.prepare.outputs.pr_head }}
+      pnpm: ${{ steps.pnpm.outputs.version }}
+    steps:
+      - name: Check the inputs
+        env:
+          BRANCH: ${{ inputs.branch }}
+          PR: ${{ inputs.pr }}
+          MAIN_PR: ${{ inputs.main_pr }}
+          ENABLED: ${{ vars.ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          [[ "$BRANCH" =~ ^(main|[0-9]+\.[0-9]+\.x)$ ]] || { echo "::error::Unknown branch"; exit 1; }
+          [[ "$PR" =~ ^[0-9]*$ && "$MAIN_PR" =~ ^[0-9]*$ ]] || { echo "::error::Invalid pull request number"; exit 1; }
+          [[ "$DRY_RUN" == true || "$ENABLED" == true ]] || { echo "::error::Set the variable ENABLED to true for live runs"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ inputs.branch }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - name: Read the pnpm version
+        id: pnpm
+        run: echo "version=$(node -p 'require("./repo/package.json").devEngines.packageManager.version')" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: ${{ steps.pnpm.outputs.version }}
+          run_install: false
+      - name: Audit and collect the context
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Reads the logs of upstream's CI, which GitHub does not allow with this repository's own token.
+          PR_TOKEN: ${{ inputs.kind == 'repair' && secrets.PR_TOKEN || '' }}
+          GIT_EMAIL: ${{ secrets.GIT_EMAIL }}
+          BRANCH: ${{ inputs.branch }}
+          KIND: ${{ inputs.kind }}
+          PR: ${{ inputs.pr }}
+          MAIN_PR: ${{ inputs.main_pr }}
+        run: node agent/src/fix.mjs prepare --repo repo --branch "$BRANCH" --kind "$KIND" --pr "$PR" --main-pr "$MAIN_PR" --out "$RUNNER_TEMP/context"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: context
+          path: ${{ runner.temp }}/context
+          retention-days: 7
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    # Also the cap on what a run can cost.
+    timeout-minutes: 30
+    outputs:
+      # The next jobs use exactly these files, even if an artifact with the same name replaces them.
+      digest: ${{ steps.save.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: repo
+          # The agent looks up when an override was first added.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: ${{ needs.prepare.outputs.pnpm }}
+          run_install: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: context
+          path: /tmp/dependency-agent/context
+      - name: Start from the open pull request
+        id: open_pr
+        if: needs.prepare.outputs.pr != ''
+        env:
+          PR: ${{ needs.prepare.outputs.pr }}
+          PR_SHA: ${{ needs.prepare.outputs.pr_sha }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          git -C repo fetch --no-tags --quiet origin "+refs/pull/$PR/head:refs/agent/pr" "+refs/heads/$BRANCH:refs/agent/base"
+          [[ "$(git -C repo rev-parse refs/agent/pr)" == "$PR_SHA" ]] || { echo "::error::#$PR changed during this run"; exit 1; }
+          git -C repo diff --binary "$(git -C repo merge-base refs/agent/pr refs/agent/base)" refs/agent/pr > "$RUNNER_TEMP/pr.patch"
+          if git -C repo apply "$RUNNER_TEMP/pr.patch"; then applied=all
+          elif git -C repo apply --exclude=pnpm-lock.yaml "$RUNNER_TEMP/pr.patch" && [[ -n "$(git -C repo status --porcelain)" ]]; then applied=without-lockfile
+          else applied=none; fi
+          echo "applied=$applied" | tee -a "$GITHUB_OUTPUT"
+      - name: Prepare Codex
+        env:
+          BRANCH: ${{ inputs.branch }}
+          KIND: ${{ inputs.kind }}
+          MAIN_PR: ${{ inputs.main_pr }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          APPLIED: ${{ steps.open_pr.outputs.applied }}
+        run: |
+          set -o pipefail
+          # Codex can write only to the checkout and to temporary folders.
+          home=/tmp/dependency-agent
+          mkdir -p "$RUNNER_TEMP/codex-home" $home/tools $home/skills $home/work $home/pnpm-cache $home/pnpm-store $home/npm-cache
+          cp agent/codex/config.toml "$RUNNER_TEMP/codex-home/config.toml"
+          sudo install -D -m 644 agent/codex/system.toml /etc/codex/config.toml
+          cp -R agent/src agent/config.json $home/tools/
+          # Upstream's guides come from main for every branch, because older release branches do not have them.
+          git -C repo fetch --no-tags --quiet origin "+refs/heads/main:refs/agent/main"
+          git -C repo archive refs/agent/main .agent/skills/fix-npm-vulnerability .agent/skills/prune-npm-overrides | tar -x --strip-components=2 -C $home/skills
+          node agent/src/fix.mjs prompt --template agent/prompt/fix.md --out "$RUNNER_TEMP/prompt.md" --branch "$BRANCH" --sha "$SHA" --targets "$TARGETS" \
+            --context $home/context --tools $home/tools --work $home/work --skills $home/skills --kind "$KIND" --pr "$PR" --applied "$APPLIED" --main-pr "$MAIN_PR"
+      # The provider's error messages can name its host, region or resource, and the logs of a public repository are public.
+      - name: Hide private words in the log
+        env:
+          MODEL_ENDPOINT: ${{ secrets.MODEL_ENDPOINT }}
+          LOG_MASKS: ${{ secrets.LOG_MASKS }}
+        run: |
+          host=${MODEL_ENDPOINT#*://}
+          host=${host%%/*}
+          IFS=, read -ra words <<< "$host,${host%%.*},$LOG_MASKS"
+          for word in "${words[@]}"; do
+            word=${word#"${word%%[![:space:]]*}"}
+            word=${word%"${word##*[![:space:]]}"}
+            if [[ ${#word} -ge 4 ]]; then echo "::add-mask::$word"; fi
+          done
+      - name: Run Codex
+        id: codex
+        # When this changes, check that the action still names its provider as codex/system.toml does.
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        env:
+          pnpm_config_cache_dir: /tmp/dependency-agent/pnpm-cache
+          pnpm_config_store_dir: /tmp/dependency-agent/pnpm-store
+          npm_config_cache: /tmp/dependency-agent/npm-cache
+        with:
+          openai-api-key: ${{ secrets.MODEL_API_KEY }}
+          responses-api-endpoint: ${{ secrets.MODEL_ENDPOINT }}
+          model: ${{ secrets.MODEL_NAME }}
+          effort: high
+          codex-version: "0.160.0"
+          codex-home: ${{ runner.temp }}/codex-home
+          permission-profile: dependency-fix
+          safety-strategy: drop-sudo
+          # The monitor starts this workflow as github-actions[bot]. Only people with write access can start it otherwise.
+          allow-bots: true
+          prompt-file: ${{ runner.temp }}/prompt.md
+          working-directory: repo
+          output-schema-file: agent/codex/schema.json
+          output-file: ${{ runner.temp }}/result.json
+      - name: Save the change
+        id: save
+        run: |
+          git -C repo add --intent-to-add --all
+          git -C repo diff --binary > "$RUNNER_TEMP/change.patch"
+          node -e 'const fs = require("fs"); const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); fs.writeFileSync(process.argv[2], JSON.stringify(r.checks ?? []))' "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/checks.json"
+          cd "$RUNNER_TEMP"
+          echo "digest=$(cat change.patch result.json checks.json | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: change
+          path: |
+            ${{ runner.temp }}/change.patch
+            ${{ runner.temp }}/result.json
+            ${{ runner.temp }}/checks.json
+          retention-days: 14
+
+  check:
+    needs: [prepare, agent]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: ${{ needs.prepare.outputs.pnpm }}
+          run_install: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+      - name: Check the change
+        id: check
+        env:
+          DIGEST: ${{ needs.agent.outputs.digest }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          # Raises the rate limit for reading advisories.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          (cd "$RUNNER_TEMP/change" && [[ "$(cat change.patch result.json checks.json | sha256sum | cut -d ' ' -f 1)" == "$DIGEST" ]]) || { echo "::error::The change is not the one the agent saved"; exit 1; }
+          node agent/src/fix.mjs check --repo repo --sha "$SHA" --targets "$TARGETS" --patch "$RUNNER_TEMP/change/change.patch" --out "$RUNNER_TEMP/check.json"
+          cat "$RUNNER_TEMP/check.json"
+          echo "digest=$(sha256sum < "$RUNNER_TEMP/check.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: check
+          path: ${{ runner.temp }}/check.json
+          retention-days: 14
+
+  test:
+    needs: [prepare, agent]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # This job runs code from npm packages, so no step gets a secret or a token.
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: ${{ needs.prepare.outputs.pnpm }}
+          run_install: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+      - name: Test the change
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          [[ -s "$RUNNER_TEMP/change/change.patch" ]] || { echo "The agent changed nothing."; exit 0; }
+          git -C repo apply "$RUNNER_TEMP/change/change.patch"
+          node agent/src/compat.mjs --repo repo --base "$SHA" --work "$RUNNER_TEMP/work" --checks "$RUNNER_TEMP/change/checks.json" --out "$RUNNER_TEMP/report.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: [prepare, agent, check, test]
+    if: always() && needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: repo
+          # The branch is pushed to a fork, which may not have the newest commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: ${{ runner.temp }}/in
+      # The test job runs code from npm packages, so nothing that another job made may have changed since.
+      - name: Verify the files
+        env:
+          CHANGE: ${{ needs.agent.outputs.digest }}
+          CHECK: ${{ needs.check.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP/in"
+          same() { [[ "$(cat "${@:2}" | sha256sum | cut -d ' ' -f 1)" == "$1" ]] || { echo "::error::$2 is not the file that was saved"; exit 1; }; }
+          if [[ -d change ]]; then (cd change && same "$CHANGE" change.patch result.json checks.json); fi
+          if [[ -d check ]]; then same "$CHECK" check/check.json; fi
+      - name: Decide
+        id: decide
+        env:
+          BRANCH: ${{ inputs.branch }}
+          KIND: ${{ inputs.kind }}
+          KEY: ${{ needs.prepare.outputs.key }}
+          AGENT: ${{ needs.agent.result }}
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          PR_HEAD: ${{ needs.prepare.outputs.pr_head }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          in="$RUNNER_TEMP/in"
+          node agent/src/fix.mjs decide --repo repo --branch "$BRANCH" --kind "$KIND" --key "$KEY" --agent "$AGENT" --targets "$TARGETS" --pr "$PR" --pr-head "$PR_HEAD" --run-url "$RUN_URL" \
+            --result "$in/change/result.json" --check "$in/check/check.json" --report "$in/report/report.json" --out "$RUNNER_TEMP/out"
+      - name: Show the result
+        run: |
+          {
+            echo "## Outcome"; echo '```json'; cat "$RUNNER_TEMP/out/outcome.json"; echo; echo '```'
+            if [[ -f "$RUNNER_TEMP/out/body.md" ]]; then echo "## Pull request"; echo; cat "$RUNNER_TEMP/out/body.md"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Push the branch
+        id: push
+        if: steps.decide.outputs.push == 'true' && !inputs.dry_run
+        env:
+          HEAD: ${{ steps.decide.outputs.head }}
+          LEASE: ${{ needs.prepare.outputs.pr_sha }}
+          GIT_NAME: ${{ secrets.GIT_NAME }}
+          GIT_EMAIL: ${{ secrets.GIT_EMAIL }}
+          # Not this repository's own token: the branch carries upstream's workflow files, which that token may not push.
+          FORK_TOKEN: ${{ secrets.FORK_TOKEN }}
+        run: |
+          [[ -n "$GIT_NAME" && -n "$GIT_EMAIL" ]] || { echo "::error::Set GIT_NAME and GIT_EMAIL for the sign-off"; exit 1; }
+          fork=$(node -p 'require("./agent/config.json").fork')
+          git -C repo config user.name "$GIT_NAME"
+          git -C repo config user.email "$GIT_EMAIL"
+          git -C repo apply --index "$RUNNER_TEMP/in/change/change.patch"
+          git -C repo commit --quiet --signoff -F "$RUNNER_TEMP/out/commit.txt"
+          auth=$(printf 'x-access-token:%s' "$FORK_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          # An update replaces the pull request's one commit, but only if nobody pushed to it in the meantime.
+          lease=()
+          [[ -z "$LEASE" ]] || lease=(--force-with-lease="refs/heads/$HEAD:$LEASE")
+          git -C repo -c http.extraheader="AUTHORIZATION: basic $auth" push --quiet "${lease[@]}" "https://github.com/$fork.git" "HEAD:refs/heads/$HEAD"
+          echo "sha=$(git -C repo rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Open or update the pull request
+        id: pr
+        if: steps.push.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+          HEAD: ${{ steps.decide.outputs.head }}
+          TITLE: ${{ steps.decide.outputs.title }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -o pipefail
+          body="$RUNNER_TEMP/out/body.md"
+          if [[ -n "$PR" ]]; then
+            jq -n --arg title "$TITLE" --rawfile body "$body" '{title: $title, body: $body}' | gh api -X PATCH "repos/$UPSTREAM/pulls/$PR" --input - --silent
+          else
+            owner=$(node -p 'require("./agent/config.json").fork.split("/")[0]')
+            url=$(gh pr create --repo "$UPSTREAM" --base "$BRANCH" --head "$owner:$HEAD" --title "$TITLE" --body-file "$body")
+            PR=${url##*/}
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+      - name: Add the labels that start upstream's CI
+        if: steps.pr.outcome == 'success' && needs.prepare.outputs.pr == ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.push.outputs.sha }}
+        run: node agent/src/fix.mjs label --pr "$PR" --sha "$SHA"
+      - name: Clear the forward-port boxes
+        if: steps.pr.outcome == 'success' && steps.decide.outputs.forward_port == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: node agent/src/fix.mjs forward-port --pr "$PR"
+      - name: Record the outcome
+        if: always() && steps.decide.outcome == 'success'
+        env:
+          PR: ${{ steps.pr.outputs.number || needs.prepare.outputs.pr }}
+          SHA: ${{ steps.push.outputs.sha }}
+          PUBLISHED: ${{ inputs.dry_run || steps.decide.outputs.push != 'true' || steps.pr.outcome == 'success' }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          jq --arg pr "$PR" --arg sha "$SHA" --argjson published "$PUBLISHED" '.pr = ($pr | tonumber? // null) | .sha = $sha | if $published then . else .status = "failed" | .reason = "The pull request could not be opened or updated." end' outcome.json > new.json
+          mv new.json outcome.json
+          cat outcome.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.decide.outcome == 'success'
+        with:
+          name: outcome
+          path: |
+            ${{ runner.temp }}/out/outcome.json
+            ${{ runner.temp }}/out/body.md
+          retention-days: 30
+
+  next:
+    needs: [prepare, publish]
+    if: always() && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the monitor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run monitor.yml -R "$GITHUB_REPOSITORY" -f after="$GITHUB_RUN_ID"

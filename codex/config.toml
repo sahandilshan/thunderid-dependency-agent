@@ -1,0 +1,16 @@
+# Settings for Codex. The workflow copies this file from this repository, never from the checkout that Codex edits.
+
+[features]
+network_proxy = true
+
+[permissions.dependency-fix]
+description = "Edit the checkout. Network access only to the npm registry and GitHub's public API."
+extends = ":workspace"
+
+[permissions.dependency-fix.network]
+enabled = true
+
+[permissions.dependency-fix.network.domains]
+"registry.npmjs.org" = "allow"
+# Reads advisories. Codex has no GitHub token.
+"api.github.com" = "allow"

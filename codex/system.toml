@@ -1,0 +1,8 @@
+# Retries for the model provider. The workflow installs this file as /etc/codex/config.toml, which Codex merges with
+# config.toml. They cannot go into config.toml: codex-action adds its own table for this provider there, and TOML allows
+# a table only once.
+
+[model_providers.codex-action-responses-proxy]
+# Codex waits 0.2 s before the first retry and twice as long before each next one. Ten retries wait up to 205 s in
+# total, long enough for a rate limit that renews every minute.
+stream_max_retries = 10

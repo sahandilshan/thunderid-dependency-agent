@@ -1,0 +1,31 @@
+{
+  "upstream": "thunder-id/thunderid",
+  "fork": "sahandilshan/thunder",
+  "releaseBranch": "^\\d+\\.\\d+\\.x$",
+  "branchPrefix": "security-fix/",
+  "labels": [
+    "skip-changelog",
+    "trigger-pr-builder"
+  ],
+  "requiredChecks": [
+    "Build Product",
+    "Integration Tests Status",
+    "Build Documentation",
+    "Playwright E2E Tests"
+  ],
+  "waitMinutes": 120,
+  "maxWaitMinutes": 360,
+  "maxCrashes": 3,
+  "crashRetryMinutes": 240,
+  "dailyRuns": 6,
+  "digestAfterMinutes": 1440,
+  "chatMention": "<users/all>",
+  "ciTimeoutMinutes": 720,
+  "externalWaitMinutes": 1440,
+  "ciWorkflow": ".github/workflows/pr-builder.yml",
+  "ciSettleMinutes": 15,
+  "trustedBots": [
+    "dependabot[bot]",
+    "renovate[bot]"
+  ]
+}

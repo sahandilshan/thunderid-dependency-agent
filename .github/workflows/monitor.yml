@@ -1,0 +1,82 @@
+name: Monitor
+
+# Audits upstream's main and release branches, starts the next fix, and sends one message when all branches are done.
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+    inputs:
+      after:
+        description: ID of the fix run that asked for this check
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Starts fix runs and reads their outcomes.
+      actions: write
+      # Keeps its notes in state.json on the state branch.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: "12.29.0"
+          run_install: false
+      - name: Read the state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/state"
+          if gh api "repos/$GITHUB_REPOSITORY/branches/state" --silent 2> "$RUNNER_TEMP/state.err"; then
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/state.json?ref=state" > "$RUNNER_TEMP/state.json"
+            jq -e '.version == 1' "$RUNNER_TEMP/state.json" > /dev/null
+            mv "$RUNNER_TEMP/state.json" "$RUNNER_TEMP/state/state.json"
+          # Only a missing branch means a first run. Any other error would make the monitor forget what it did.
+          elif ! grep -q "HTTP 404" "$RUNNER_TEMP/state.err"; then
+            cat "$RUNNER_TEMP/state.err"
+            exit 1
+          fi
+      - name: Look at every branch
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_EMAIL: ${{ secrets.GIT_EMAIL }}
+          CHAT_WEBHOOK: ${{ secrets.CHAT_WEBHOOK }}
+          LIVE: ${{ vars.ENABLED == 'true' }}
+          AFTER: ${{ inputs.after }}
+        run: node src/monitor.mjs --state "$RUNNER_TEMP/state/state.json" --live "$LIVE" --after "$AFTER"
+      - name: Save the state
+        if: always() && steps.look.outcome != 'skipped' && vars.ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/state"
+          [[ -f state.json ]] || { echo "There is no state to save."; exit 0; }
+          git init -q -b state
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          if git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 "$remote" state; then
+            git reset -q --soft FETCH_HEAD
+          fi
+          git add state.json
+          git diff --cached --quiet && { echo "Nothing changed."; exit 0; }
+          git commit -q -m "Update the state"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push -q "$remote" HEAD:refs/heads/state
