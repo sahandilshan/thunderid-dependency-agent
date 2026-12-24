@@ -1,5 +1,5 @@
 // Google Apps Script. Starts the monitor every 10 minutes, because GitHub starts scheduled workflows late or not at all.
-// The README says how to set it up. Google emails the owner when a start fails.
+// docs/run-your-own.md says how to set it up. Google emails the owner when a start fails.
 const REPOSITORY = "sahandilshan/thunderid-dependency-agent";
 
 /** Run this once. Running it again replaces the old trigger. */

@@ -183,7 +183,7 @@ jobs:
           git -C repo archive refs/agent/main .agent/skills/fix-npm-vulnerability .agent/skills/prune-npm-overrides | tar -x --strip-components=2 -C $home/skills
           node agent/src/fix.mjs prompt --template agent/prompt/fix.md --out "$RUNNER_TEMP/prompt.md" --branch "$BRANCH" --sha "$SHA" --targets "$TARGETS" \
             --context $home/context --tools $home/tools --work $home/work --skills $home/skills --kind "$KIND" --pr "$PR" --applied "$APPLIED" --main-pr "$MAIN_PR"
-      # The provider's error messages can name its host, region or resource, and the logs of a public repository are public.
+      # Error messages of the model provider can contain private details, and the logs of a public repository are public.
       - name: Hide private words in the log
         env:
           MODEL_ENDPOINT: ${{ secrets.MODEL_ENDPOINT }}
