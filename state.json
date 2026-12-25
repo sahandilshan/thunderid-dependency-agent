@@ -31,6 +31,8 @@
       "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569"
     },
     "1.2.x": {},
-    "main": {}
+    "main": {
+      "unknownSince": "2026-12-25T09:26:15.587Z"
+    }
   }
 }
