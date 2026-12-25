@@ -19,7 +19,8 @@
         "key": "8dc321fe1678"
       },
       "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-699a0ea5cb2f762da0bf912e72e1d2493ab5e3af"
+      "told": "ready-699a0ea5cb2f762da0bf912e72e1d2493ab5e3af",
+      "unknownSince": "2026-12-25T14:46:14.484Z"
     },
     "1.1.x": {
       "pr": {
@@ -28,9 +29,14 @@
         "key": "ce25e6452739"
       },
       "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569"
+      "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569",
+      "unknownSince": "2026-12-25T14:46:14.484Z"
     },
-    "1.2.x": {},
-    "main": {}
+    "1.2.x": {
+      "unknownSince": "2026-12-25T14:46:14.484Z"
+    },
+    "main": {
+      "unknownSince": "2026-12-25T14:46:14.484Z"
+    }
   }
 }
