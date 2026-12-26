@@ -30,7 +30,11 @@
       "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
       "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569"
     },
-    "1.2.x": {},
-    "main": {}
+    "1.2.x": {
+      "unknownSince": "2026-12-26T10:36:17.613Z"
+    },
+    "main": {
+      "unknownSince": "2026-12-26T10:36:17.613Z"
+    }
   }
 }
