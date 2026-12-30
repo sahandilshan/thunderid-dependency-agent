@@ -13,7 +13,8 @@
     52668213991,
     52669151959,
     52669991518,
-    52671283907
+    52671283907,
+    52673657201
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -30,7 +31,11 @@
         "key": "6bd16b8a5b89"
       },
       "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-b263fe3c29dc398cfbbaab259be2364e0e7ce126"
+      "told": "ready-b263fe3c29dc398cfbbaab259be2364e0e7ce126",
+      "news": {
+        "mark": "ready-19c117e62bc8eac4270dde1b4eb6d6d7c5c019ed",
+        "since": "2026-12-30T03:53:17.856Z"
+      }
     },
     "1.1.x": {
       "pr": {
@@ -57,11 +62,14 @@
     "main": {
       "pr": {
         "number": 7603,
-        "sha": "139d32bd452c1142f4b83c0d8b9465923114beaa",
+        "sha": "e4fb16363c5fb3eb2887777593f8bc0ce9ca4d81",
         "key": "ff6752a6fd64"
       },
       "announced": "7603 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "ready-aa02860a1496934a82d69cc346fa6548cbf04fa7"
+      "told": "ready-aa02860a1496934a82d69cc346fa6548cbf04fa7",
+      "repairs": {
+        "7603": "Both failed CI checks concern backend integration tests, but their logs were unreadable and GitHub rate limiting prevented retrieval, so the cause remains unknown. I retained the docs-only exclusions: compatibility checks, override lint, lockfile stability and audit all pass."
+      }
     }
   }
 }
