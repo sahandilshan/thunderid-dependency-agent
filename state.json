@@ -4,7 +4,8 @@
     51630100755,
     51631748142,
     51633377300,
-    51635091995
+    51635091995,
+    52654506329
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -19,7 +20,14 @@
         "key": "8dc321fe1678"
       },
       "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-699a0ea5cb2f762da0bf912e72e1d2493ab5e3af"
+      "told": "ready-699a0ea5cb2f762da0bf912e72e1d2493ab5e3af",
+      "crashes": {
+        "key": "8dc321fe1678",
+        "count": 1,
+        "at": "2026-12-30T01:35:01.290Z",
+        "reason": "The change is not allowed: pnpm-workspace.yaml: ignores GHSA-8hjf-fpv2-qp3w, which this run was not started for",
+        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52654506329"
+      }
     },
     "1.1.x": {
       "pr": {
