@@ -47,7 +47,11 @@
         "key": "6fce278c3fd9"
       },
       "announced": "7604 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "ready-1bcfb36c08f0deff1f96f498e6a3c94b6123b2e9"
+      "told": "ready-1bcfb36c08f0deff1f96f498e6a3c94b6123b2e9",
+      "news": {
+        "mark": "ready-345ae60d39b3a678a82057f234403eb50bfc5144",
+        "since": "2026-12-30T03:36:12.669Z"
+      }
     },
     "main": {
       "pr": {
