@@ -12,7 +12,8 @@
     52658758347,
     52668213991,
     52669151959,
-    52669991518
+    52669991518,
+    52671283907
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -25,10 +26,10 @@
     "1.0.x": {
       "pr": {
         "number": 7589,
-        "sha": "b263fe3c29dc398cfbbaab259be2364e0e7ce126",
-        "key": "ef856684989a"
+        "sha": "19c117e62bc8eac4270dde1b4eb6d6d7c5c019ed",
+        "key": "6bd16b8a5b89"
       },
-      "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
+      "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
       "told": "ready-b263fe3c29dc398cfbbaab259be2364e0e7ce126"
     },
     "1.1.x": {
@@ -47,11 +48,7 @@
         "key": "6fce278c3fd9"
       },
       "announced": "7604 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "ready-1bcfb36c08f0deff1f96f498e6a3c94b6123b2e9",
-      "news": {
-        "mark": "ready-345ae60d39b3a678a82057f234403eb50bfc5144",
-        "since": "2026-12-30T03:36:12.669Z"
-      }
+      "told": "ready-345ae60d39b3a678a82057f234403eb50bfc5144"
     },
     "main": {
       "pr": {
