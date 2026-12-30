@@ -31,11 +31,7 @@
         "key": "6bd16b8a5b89"
       },
       "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-b263fe3c29dc398cfbbaab259be2364e0e7ce126",
-      "news": {
-        "mark": "ready-19c117e62bc8eac4270dde1b4eb6d6d7c5c019ed",
-        "since": "2026-12-30T03:53:17.856Z"
-      }
+      "told": "ready-19c117e62bc8eac4270dde1b4eb6d6d7c5c019ed"
     },
     "1.1.x": {
       "pr": {
@@ -44,11 +40,7 @@
         "key": "6c32632d5b30"
       },
       "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-f27v-pv5m-c5g6 GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-bb1db4530b3c2c9a67db39793e096112e9112cd8",
-      "news": {
-        "mark": "ready-439d2fa1bcfdbcce377c5824431ef1f6b5cb55bf",
-        "since": "2026-12-30T03:46:12.860Z"
-      }
+      "told": "ready-439d2fa1bcfdbcce377c5824431ef1f6b5cb55bf"
     },
     "1.2.x": {
       "pr": {
@@ -66,7 +58,7 @@
         "key": "ff6752a6fd64"
       },
       "announced": "7603 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "ready-aa02860a1496934a82d69cc346fa6548cbf04fa7",
+      "told": "stuck-ff6752a6fd64-ci",
       "repairs": {
         "7603": "Both failed CI checks concern backend integration tests, but their logs were unreadable and GitHub rate limiting prevented retrieval, so the cause remains unknown. I retained the docs-only exclusions: compatibility checks, override lint, lockfile stability and audit all pass."
       }
