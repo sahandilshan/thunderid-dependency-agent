@@ -7,7 +7,8 @@
     51635091995,
     52654506329,
     52655734953,
-    52656782994
+    52656782994,
+    52657667871
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -35,10 +36,10 @@
     "1.1.x": {
       "pr": {
         "number": 7556,
-        "sha": "ea8fff949d99d13b10177f125c5d809b0df81569",
-        "key": "ce25e6452739"
+        "sha": "bb1db4530b3c2c9a67db39793e096112e9112cd8",
+        "key": "d612721f2aae"
       },
-      "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
+      "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-f27v-pv5m-c5g6 GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
       "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569"
     },
     "1.2.x": {
