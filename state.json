@@ -5,12 +5,14 @@
     51631748142,
     51633377300,
     51635091995,
-    52654506329
+    52654506329,
+    52655734953
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
     "GHSA-67qx-9g9r-35qr": 7588,
-    "GHSA-mc5p-3gj7-h877": 7588
+    "GHSA-mc5p-3gj7-h877": 7588,
+    "GHSA-8hjf-fpv2-qp3w": 7603
   },
   "branches": {
     "1.0.x": {
@@ -39,6 +41,13 @@
       "told": "ready-ea8fff949d99d13b10177f125c5d809b0df81569"
     },
     "1.2.x": {},
-    "main": {}
+    "main": {
+      "pr": {
+        "number": 7603,
+        "sha": "aa02860a1496934a82d69cc346fa6548cbf04fa7",
+        "key": "e10d0346b23b"
+      },
+      "announced": "7603 GHSA-8hjf-fpv2-qp3w"
+    }
   }
 }
