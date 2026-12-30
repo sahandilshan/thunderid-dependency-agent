@@ -39,7 +39,11 @@
         "key": "6c32632d5b30"
       },
       "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-f27v-pv5m-c5g6 GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-bb1db4530b3c2c9a67db39793e096112e9112cd8"
+      "told": "ready-bb1db4530b3c2c9a67db39793e096112e9112cd8",
+      "news": {
+        "mark": "ready-439d2fa1bcfdbcce377c5824431ef1f6b5cb55bf",
+        "since": "2026-12-30T03:46:12.860Z"
+      }
     },
     "1.2.x": {
       "pr": {
