@@ -25,7 +25,8 @@
     52867004375,
     52871782845,
     52882378629,
-    52883870119
+    52883870119,
+    52885108454
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -95,11 +96,11 @@
         "7603": "Both failed CI checks concern backend integration tests, but their logs were unreadable and GitHub rate limiting prevented retrieval, so the cause remains unknown. I retained the docs-only exclusions: compatibility checks, override lint, lockfile stability and audit all pass."
       },
       "crashes": {
-        "key": "34829000c602",
-        "count": 3,
-        "at": "2026-12-31T02:07:29.020Z",
-        "reason": "The change is not allowed: Override js-yaml@>=3.0.0 <3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
-        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52882378629"
+        "key": "26aff9deedd5",
+        "count": 1,
+        "at": "2026-12-31T02:24:52.150Z",
+        "reason": "The change is not allowed: Override js-yaml@<3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
+        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52885108454"
       }
     }
   }
