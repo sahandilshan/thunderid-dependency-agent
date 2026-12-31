@@ -28,7 +28,8 @@
     52883870119,
     52885108454,
     52886104729,
-    52887377685
+    52887377685,
+    52888737359
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -99,10 +100,10 @@
       },
       "crashes": {
         "key": "26aff9deedd5",
-        "count": 1,
-        "at": "2026-12-31T02:24:52.150Z",
+        "count": 2,
+        "at": "2026-12-31T02:52:54.456Z",
         "reason": "The change is not allowed: Override js-yaml@<3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
-        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52885108454"
+        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52888737359"
       }
     }
   }
