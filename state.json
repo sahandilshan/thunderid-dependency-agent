@@ -33,7 +33,8 @@
     52889642295,
     52890675682,
     52894707078,
-    52898774922
+    52898774922,
+    52904867533
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -98,16 +99,16 @@
         "key": "ff6752a6fd64"
       },
       "announced": "7603 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "stuck-34829000c602",
+      "told": "stuck-26aff9deedd5",
       "repairs": {
         "7603": "Both failed CI checks concern backend integration tests, but their logs were unreadable and GitHub rate limiting prevented retrieval, so the cause remains unknown. I retained the docs-only exclusions: compatibility checks, override lint, lockfile stability and audit all pass."
       },
       "crashes": {
         "key": "26aff9deedd5",
-        "count": 2,
-        "at": "2026-12-31T02:52:54.456Z",
+        "count": 3,
+        "at": "2026-12-31T05:04:47.469Z",
         "reason": "The change is not allowed: Override js-yaml@<3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
-        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52888737359"
+        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52904867533"
       }
     }
   }
