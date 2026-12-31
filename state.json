@@ -36,7 +36,8 @@
     52898774922,
     52904867533,
     52905886547,
-    52909719281
+    52909719281,
+    52915782753
   ],
   "decisions": {
     "GHSA-42h4-gpjh-8xhf": 7588,
@@ -53,13 +54,13 @@
         "key": "6bd16b8a5b89"
       },
       "announced": "7589 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-19c117e62bc8eac4270dde1b4eb6d6d7c5c019ed",
+      "told": "stuck-8960a662c44c",
       "crashes": {
         "key": "8960a662c44c",
-        "count": 2,
-        "at": "2026-12-31T04:18:02.274Z",
-        "reason": "The change is not allowed: Override js-yaml@<3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
-        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52898774922"
+        "count": 3,
+        "at": "2026-12-31T06:39:39.266Z",
+        "reason": "The change is not allowed: Override js-yaml@>=3.0.0 <3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
+        "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52915782753"
       }
     },
     "1.1.x": {
@@ -69,17 +70,13 @@
         "key": "6c32632d5b30"
       },
       "announced": "7556 GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-f27v-pv5m-c5g6 GHSA-fqqw-8w82-9whr GHSA-mc5p-3gj7-h877 GHSA-wp8c-jm64-5g84",
-      "told": "ready-439d2fa1bcfdbcce377c5824431ef1f6b5cb55bf",
+      "told": "stuck-dabd8747c31d",
       "crashes": {
         "key": "dabd8747c31d",
         "count": 3,
         "at": "2026-12-31T05:45:51.136Z",
         "reason": "The change is not allowed: Override js-yaml@<3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
         "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52909719281"
-      },
-      "news": {
-        "mark": "stuck-dabd8747c31d",
-        "since": "2026-12-31T05:45:51.136Z"
       }
     },
     "1.2.x": {
@@ -89,17 +86,13 @@
         "key": "6fce278c3fd9"
       },
       "announced": "7604 GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr",
-      "told": "ready-345ae60d39b3a678a82057f234403eb50bfc5144",
+      "told": "stuck-9d55b1005356",
       "crashes": {
         "key": "9d55b1005356",
         "count": 3,
         "at": "2026-12-31T05:15:00.950Z",
         "reason": "The change is not allowed: Override js-yaml@>=3.0.0 <3.15.3: lowers js-yaml from 4.3.2 to 3.15.3",
         "url": "https://github.com/sahandilshan/thunderid-dependency-agent/actions/runs/52905886547"
-      },
-      "news": {
-        "mark": "stuck-9d55b1005356",
-        "since": "2026-12-31T05:15:00.950Z"
       }
     },
     "main": {
